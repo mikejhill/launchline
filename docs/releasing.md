@@ -38,6 +38,12 @@ No workflow approves or merges them automatically.
 
 ## CI for bot-created PRs
 
+The release job acts as the owner's release GitHub App when repository variable
+`RELEASE_APP_CLIENT_ID` and secret `RELEASE_APP_PRIVATE_KEY` (in the `main`
+environment, limited to the `main` branch) are set. App-opened release PRs start
+ordinary `pull_request` CI; verify that run on the release PR's head. Everything
+below describes the fallback used while the App is not configured.
+
 `GITHUB_TOKEN` changes do not trigger ordinary `pull_request` workflow runs.
 VerdiClip checks for held runs and dispatches CI as a fallback. LaunchLine uses
 that dispatch path directly, without approving a PR or a held workflow run. The
@@ -49,9 +55,9 @@ release-please update dispatches the new head.
 
 The approved repository Actions PR-creation setting is enabled. Default token
 permissions stay read-only; only release-please receives scoped contents, PR,
-issues and actions permissions. No PAT or publisher credential is needed. That
-setting does not authorize automation to approve reviews or bypass rules. Verify
-an actual dispatched release-PR run before relying on automated checks.
+issues and actions permissions. No PAT is needed. That
+setting does not authorize automation to approve reviews or bypass rules. On the fallback,
+verify an actual dispatched release-PR run before relying on automated checks.
 
 ## Build and publish boundaries
 
