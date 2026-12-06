@@ -69,6 +69,10 @@ class LaunchLineConfig:
     Attributes:
         entries: Ordered tuple of launchable entries.
         title: Text displayed in the header and terminal title bar.
+        banner: Optional label shown right-aligned in the header and
+            appended to the terminal title, such as the host name.
+        banner_color: Named colour of the banner (see
+            :attr:`ConfigLoader.BANNER_COLORS`).
         on_exit: Behaviour after a launched process exits —
             ``"restart"`` (re-show the menu) or ``"exit"`` (quit).
         show_exit: Whether to display the ``Exit`` option (shortcut
@@ -84,6 +88,8 @@ class LaunchLineConfig:
 
     entries: tuple[EntryConfig, ...]
     title: str = "LaunchLine"
+    banner: str = ""
+    banner_color: str = "cyan"
     on_exit: str = "restart"
     show_exit: bool = True
     clear_on_launch: bool = True
@@ -108,12 +114,26 @@ class ConfigLoader:
     VALID_ON_EXIT: tuple[str, ...] = ("restart", "exit")
     """Permitted values for the ``on_exit`` setting."""
 
+    BANNER_COLORS: tuple[str, ...] = (
+        "red",
+        "green",
+        "yellow",
+        "blue",
+        "magenta",
+        "cyan",
+        "white",
+        "gray",
+    )
+    """Permitted values for the ``banner_color`` setting."""
+
     STARTER_CONFIG: str = """\
 # LaunchLine configuration
 # See https://github.com/mikejhill/launchline#configuration-reference
 
 [settings]
 # title = "LaunchLine"
+# banner = ""           # right-aligned header label, e.g. the host name
+# banner_color = "cyan" # red, green, yellow, blue, magenta, cyan, white, gray
 # on_exit = "restart"   # "restart" (default) or "exit"
 # show_exit = true
 # clear_on_launch = true
@@ -194,10 +214,19 @@ description = "PowerShell 7"
             raise ConfigurationError(
                 f"Invalid on_exit value: '{on_exit}'. Must be one of: restart, exit"
             )
+        banner = ConfigLoader._value(settings, "banner", "", str)
+        banner_color = ConfigLoader._value(settings, "banner_color", "cyan", str)
+        if banner_color not in ConfigLoader.BANNER_COLORS:
+            raise ConfigurationError(
+                f"Invalid banner_color value: '{banner_color}'. Must be one of: "
+                + ", ".join(ConfigLoader.BANNER_COLORS)
+            )
         menu = ConfigLoader._menu(raw, title, depth=0, root=True)
         return LaunchLineConfig(
             entries=menu.entries,
             title=title,
+            banner=banner,
+            banner_color=banner_color,
             provider=menu.provider,
             refresh_on_return=ConfigLoader._value(
                 settings, "refresh_on_return", False, bool
