@@ -237,19 +237,31 @@ class TestReleaseArchitecture:
         content = (root / ".github/workflows/release.yml").read_text()
         workflow = yaml.safe_load(content)
         job = workflow["jobs"]["release-please"]
-        action = job["steps"][0]
+        app_token = job["steps"][0]
+        assert app_token["id"] == "app-token"
+        assert app_token["if"] == "vars.RELEASE_APP_CLIENT_ID != ''"
+        assert app_token["uses"] == (
+            "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc"
+        )
+        assert "owner" not in app_token["with"]
+        assert "repositories" not in app_token["with"]
+        assert job["environment"] == "main"
+        action = job["steps"][1]
         assert (
             action["uses"] == "googleapis/release-please-action@"
             "45996ed1f6d02564a971a2fa1b5860e934307cf7"
         )
-        assert action["with"]["token"] == "${{ github.token }}"
+        assert action["with"]["token"] == (
+            "${{ steps.app-token.outputs.token || github.token }}"
+        )
+        assert job["steps"][3]["if"].endswith("steps.app-token.outputs.token == ''")
         assert workflow["permissions"] == {"contents": "read"}
         assert "force-patch" not in content
         assert "gh pr merge" not in content
         assert "gh pr review" not in content
         assert "/approve" not in content
         assert "--field expected-sha=" in content
-        assert 'test "$actual" = "$GITHUB_SHA"' in job["steps"][1]["run"]
+        assert 'test "$actual" = "$GITHUB_SHA"' in job["steps"][2]["run"]
         manifest = json.loads((root / ".release-please-manifest.json").read_text())
         assert set(manifest) == {"."}
         assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", manifest["."])
@@ -294,7 +306,7 @@ class TestReleaseDispatch:
         """Reject wrong repository, target or branch before dispatching CI."""
         root = Path(__file__).resolve().parents[1]
         workflow = yaml.safe_load((root / ".github/workflows/release.yml").read_text())
-        body = workflow["jobs"]["release-please"]["steps"][2]["run"]
+        body = workflow["jobs"]["release-please"]["steps"][3]["run"]
         branch = "release-please--branches--main--components--launchline"
         if scenario == "unexpected-prefix":
             branch = "feature/unrelated"
