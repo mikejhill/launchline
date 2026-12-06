@@ -1043,3 +1043,97 @@ class TestWindowsCSISequenceParsing:
         assert result == "", (
             f"Expected empty string for unknown CSI terminator, got {result!r}"
         )
+
+
+class TestHeaderBanner:
+    """Tests for the banner in the header title row and terminal title."""
+
+    _TERM_PATCH = "launchline.ui._get_terminal_size"
+
+    @staticmethod
+    def _config(banner: str, title: str = "LaunchLine") -> LaunchLineConfig:
+        return LaunchLineConfig(
+            entries=(EntryConfig(name="Shell", command="pwsh"),),
+            title=title,
+            banner=banner,
+            banner_color="yellow",
+        )
+
+    @staticmethod
+    def _title_row(ui: LaunchLineUI, columns: int) -> str:
+        with (
+            patch(
+                TestHeaderBanner._TERM_PATCH,
+                return_value=os.terminal_size((columns, 24)),
+            ),
+            patch("sys.stdout") as stdout,
+        ):
+            ui._render()
+        buf = stdout.write.call_args.args[0]
+        return buf.split("\033[2;1H", 1)[1].split("\033[K", 1)[0]
+
+    @staticmethod
+    def _plain(text: str) -> str:
+        import re
+
+        return re.sub(r"\033\[[0-9;]*m", "", text)
+
+    def test_banner_is_right_aligned_in_title_row(self) -> None:
+        ui = LaunchLineUI(self._config("MHILL-X1"))
+        row = self._plain(self._title_row(ui, 100))
+        assert row == "│ LaunchLine " + " " * 51 + "MHILL-X1 │", (
+            f"Banner should end one column before the border, got {row!r}"
+        )
+
+    def test_banner_uses_configured_color(self) -> None:
+        ui = LaunchLineUI(self._config("MHILL-X1"))
+        row = self._title_row(ui, 100)
+        assert "\033[1m\033[93mMHILL-X1\033[0m" in row, (
+            f"Expected bold yellow banner, got {row!r}"
+        )
+
+    def test_empty_banner_keeps_original_title_row(self) -> None:
+        ui = LaunchLineUI(self._config(""))
+        row = self._plain(self._title_row(ui, 100))
+        assert row == "│ LaunchLine " + " " * 60 + "│", f"Unexpected row {row!r}"
+
+    @pytest.mark.parametrize(
+        ("columns", "expected"),
+        [
+            (22, "│ LaunchLine  ABCDE… │"),
+            (17, "│ LaunchLine  … │"),
+            (16, "│ LaunchLine   │"),
+        ],
+    )
+    def test_long_banner_is_truncated(self, columns: int, expected: str) -> None:
+        ui = LaunchLineUI(self._config("ABCDEFGHIJKLMNOP"))
+        row = self._plain(self._title_row(ui, columns))
+        assert row == expected, (
+            f"At {columns} columns expected {expected!r}, got {row!r}"
+        )
+
+    def test_no_color_strips_banner_color(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("NO_COLOR", "1")
+        ui = LaunchLineUI(self._config("MHILL-X1"))
+        row = self._title_row(ui, 100)
+        assert "\033[" not in row.replace("\033[2;1H", ""), (
+            f"NO_COLOR row has SGR: {row!r}"
+        )
+
+    def test_terminal_title_includes_banner(self) -> None:
+        with (
+            patch.object(LaunchLineUI, "_set_terminal_title") as set_title,
+            patch("sys.stdout"),
+        ):
+            LaunchLineUI(self._config("MHILL-X1", "Tools"))._enter_alt_screen()
+        set_title.assert_called_once_with("Tools — MHILL-X1")
+
+    def test_terminal_title_without_banner_is_title(self) -> None:
+        with (
+            patch.object(LaunchLineUI, "_set_terminal_title") as set_title,
+            patch("sys.stdout"),
+        ):
+            LaunchLineUI(self._config("", "Tools"))._enter_alt_screen()
+        set_title.assert_called_once_with("Tools")

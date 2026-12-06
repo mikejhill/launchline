@@ -290,3 +290,56 @@ class TestProviderReferenceSync:
         assert TestConfigReferenceSync._readme_table_keys("`[provider]`") == fields | {
             "timeout_seconds"
         }, "Provider reference must match the executable contract"
+
+
+class TestBannerSettings:
+    """Tests for the optional header banner settings."""
+
+    @staticmethod
+    def _load(tmp_path: Path, settings: str) -> LaunchLineConfig:
+        cfg = tmp_path / "config.toml"
+        cfg.write_text(
+            f'[settings]\n{settings}\n[[entries]]\nname = "X"\ncommand = "x"\n',
+            encoding="utf-8",
+        )
+        return ConfigLoader.load(cfg)
+
+    def test_banner_defaults_to_empty_cyan(self, tmp_path: Path) -> None:
+        config = self._load(tmp_path, "")
+        assert config.banner == "", (
+            f"Default banner should be empty, got {config.banner!r}"
+        )
+        assert config.banner_color == "cyan", (
+            f"Default banner_color should be 'cyan', got {config.banner_color!r}"
+        )
+
+    def test_banner_and_color_are_loaded(self, tmp_path: Path) -> None:
+        config = self._load(tmp_path, 'banner = "MHILL-X1"\nbanner_color = "yellow"')
+        actual = (config.banner, config.banner_color)
+        assert actual == ("MHILL-X1", "yellow"), f"Unexpected banner {actual!r}"
+
+    @pytest.mark.parametrize(
+        ("settings", "message"),
+        [
+            ('banner_color = "orange"', "Invalid banner_color value: 'orange'"),
+            ('banner_color = "Cyan"', "Invalid banner_color value: 'Cyan'"),
+            ("banner = 12", "'banner' must be a str"),
+            ("banner_color = 3", "'banner_color' must be a str"),
+            (
+                'banner = "host\\u001b]0;x"',
+                "'banner' must not contain control characters",
+            ),
+        ],
+    )
+    def test_invalid_banner_settings_raise(
+        self, tmp_path: Path, settings: str, message: str
+    ) -> None:
+        with pytest.raises(ConfigurationError, match=re.escape(message)):
+            self._load(tmp_path, settings)
+
+    def test_banner_colors_in_readme(self) -> None:
+        text = _README.read_text(encoding="utf-8")
+        for value in ConfigLoader.BANNER_COLORS:
+            assert f"`{value}`" in text, (
+                f"banner_color '{value}' not documented in README"
+            )

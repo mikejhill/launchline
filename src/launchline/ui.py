@@ -13,6 +13,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
+from typing import ClassVar
 
 from launchline.config import EntryConfig, LaunchLineConfig
 from launchline.fuzzy import FuzzyMatcher
@@ -149,6 +150,9 @@ class LaunchLineUI:
                 "_RESET",
             ):
                 setattr(self, attribute, "")
+        self._banner_color = (
+            "" if "NO_COLOR" in os.environ else self._BANNER_COLORS[config.banner_color]
+        )
         self._all_entries: tuple[_NumberedEntry, ...] = tuple(
             _NumberedEntry(number=i + 1, entry=e) for i, e in enumerate(config.entries)
         )
@@ -599,6 +603,37 @@ class LaunchLineUI:
     _WHITE = "\033[97m"  # Bright white (query text, title)
     _RESET = "\033[0m"  # Reset all attributes
 
+    _BANNER_COLORS: ClassVar[dict[str, str]] = {
+        "red": "\033[91m",
+        "green": "\033[92m",
+        "yellow": "\033[93m",
+        "blue": "\033[94m",
+        "magenta": "\033[95m",
+        "cyan": "\033[96m",
+        "white": "\033[97m",
+        "gray": "\033[90m",
+    }
+    """Bright SGR colour for each permitted ``banner_color`` value."""
+
+    @staticmethod
+    def _fit_banner(banner: str, space: int) -> str:
+        """Fit the banner beside the title, keeping a gap and a right margin.
+
+        Args:
+            banner: Configured banner text (may be empty).
+            space: Columns left in the title row after the title.
+
+        Returns:
+            The banner, its head plus an ellipsis when it is too long, or
+            an empty string when it is unset or not even an ellipsis fits.
+        """
+        room = space - 2
+        if not banner or room < 1:
+            return ""
+        if len(banner) <= room:
+            return banner
+        return banner[: room - 1] + "…"
+
     def _render(self) -> None:
         """Redraw the entire launcher screen in a single buffered write.
 
@@ -640,11 +675,18 @@ class LaunchLineUI:
 
         title_text = f" {title} "
         title_fill = max(0, header_inner - len(title_text))
+        banner = self._fit_banner(self._config.banner, title_fill)
+        banner_text = (
+            f"{' ' * (title_fill - len(banner) - 1)}"
+            f"{self._BOLD}{self._banner_color}{banner}{self._RESET} "
+            if banner
+            else " " * title_fill
+        )
         buf += (
             f"\033[{row};1H"
             f"{self._HEADER_ACCENT}\u2502{self._RESET}"
             f"{self._BOLD}{self._WHITE}{title_text}{self._RESET}"
-            f"{' ' * title_fill}"
+            f"{banner_text}"
             f"{self._HEADER_ACCENT}\u2502{self._RESET}"
             f"\033[K"
         )
@@ -804,7 +846,10 @@ class LaunchLineUI:
         ambiguity.  Terminals that do not support the protocol silently
         ignore the sequence.
         """
-        self._set_terminal_title(self._config.title)
+        title = self._config.title
+        if self._config.banner:
+            title = f"{title} — {self._config.banner}"
+        self._set_terminal_title(title)
         sys.stdout.write("\033[?1049h\033[>1u\033[H\033[2J")
         sys.stdout.flush()
 
