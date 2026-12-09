@@ -1,4 +1,4 @@
-name: CI
+name: Python CI
 'on':
   workflow_call: null
   workflow_dispatch:
@@ -7,16 +7,10 @@ name: CI
         description: Require the release PR head to match this immutable commit
         type: string
         required: false
-  push:
-    branches:
-    - main
-  pull_request:
-    branches:
-    - main
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-python-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   check:
@@ -34,6 +28,9 @@ jobs:
         - '3.12'
         - '3.13'
         - '3.14'
+    defaults:
+      run:
+        working-directory: python
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -61,7 +58,7 @@ jobs:
       if: always()
       uses: mikepenz/action-junit-report@6ef3fdcfcd5f0b5d14df3e659ef19b8c6820f93d
       with:
-        report_paths: junit.xml
+        report_paths: python/junit.xml
         annotate_only: true
         check_annotations: false
         check_retries: false
@@ -71,6 +68,6 @@ jobs:
       with:
         name: evidence-${{ matrix.os }}-${{ matrix.python }}
         path: |
-          junit.xml
-          docs/validation/*json
+          python/junit.xml
+          python/docs/validation/*json
         if-no-files-found: error

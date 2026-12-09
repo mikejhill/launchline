@@ -1,7 +1,7 @@
 # Asynchronous seeded mutation testing
 
-[Mutation executions](https://github.com/mikejhill/launchline/actions/workflows/mutation.yml)
-and [durable alert reconciliation](https://github.com/mikejhill/launchline/actions/workflows/mutation-alerts.yml)
+[Mutation executions](https://github.com/mikejhill/launchline/actions/workflows/python-mutation.yml)
+and [durable alert reconciliation](https://github.com/mikejhill/launchline/actions/workflows/python-mutation-alerts.yml)
 run independently of pull-request CI, release validation and publication.
 
 The campaign runs after default-branch pushes, each Monday at 06:17 UTC, or

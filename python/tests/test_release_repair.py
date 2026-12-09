@@ -75,9 +75,9 @@ class OriginalRelease:
                 "head_branch": "main",
                 "event": "push",
                 "status": "completed",
-                "path": ".github/workflows/ci.yml"
+                "path": ".github/workflows/python-ci.yml"
                 if self.scenario == "wrong-workflow"
-                else ".github/workflows/release.yml",
+                else ".github/workflows/python-release.yml",
             }
         )
 
@@ -159,7 +159,9 @@ class TestReleaseRepair:
         """Isolate GitHub mutation after read-only verification."""
         root = Path(__file__).resolve().parents[1]
         workflow = yaml.safe_load(
-            (root / ".github/workflows/repair-github-release.yml").read_text()
+            (
+                root.parent / ".github/workflows/python-repair-github-release.yml"
+            ).read_text()
         )
         assert (
             workflow["on"]["workflow_dispatch"]["inputs"]["verify-only"]["default"]
@@ -184,7 +186,9 @@ class TestReleaseRepair:
             "git tag",
         ):
             assert forbidden not in body
-        normal = yaml.safe_load((root / ".github/workflows/release.yml").read_text())
+        normal = yaml.safe_load(
+            (root.parent / ".github/workflows/python-release.yml").read_text()
+        )
         config = json.loads((root / "release-please-config.json").read_text())
         assert config["draft"] is True
         assert config["force-tag-creation"] is True

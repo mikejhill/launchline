@@ -1,4 +1,4 @@
-name: Release
+name: Rust release
 'on':
   push:
     branches:
@@ -9,7 +9,7 @@ permissions:
 env:
   RELEASE_IDENTITY: app
 concurrency:
-  group: release
+  group: release-rust
   cancel-in-progress: false
 jobs:
   release-please:
@@ -23,10 +23,10 @@ jobs:
       contents: write
       pull-requests: write
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      version: ${{ steps.release.outputs.version }}
-      sha: ${{ steps.release.outputs.sha }}
-      body: ${{ steps.release.outputs.body }}
+      release_created: ${{ steps.release.outputs['rust--release_created'] }}
+      version: ${{ steps.release.outputs['rust--version'] }}
+      sha: ${{ steps.release.outputs['rust--sha'] }}
+      body: ${{ steps.release.outputs['rust--body'] }}
     steps:
     # Release identity: the owner's release App, so release PR events start every check.
     - id: app-token
@@ -69,8 +69,8 @@ jobs:
       id: release
       with:
         token: ${{ steps.app-token.outputs.token }}
-        config-file: release-please-config.json
-        manifest-file: .release-please-manifest.json
+        config-file: rust/release-please-config.json
+        manifest-file: rust/.release-please-manifest.json
   target:
     if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.release-please.outputs.release_created
       == 'true'
@@ -124,6 +124,9 @@ jobs:
         - os: macos-latest
           target: aarch64-apple-darwin
           artifact: launchline-macos-arm64
+    defaults:
+      run:
+        working-directory: rust
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -166,7 +169,7 @@ jobs:
       if: always()
       uses: mikepenz/action-junit-report@6ef3fdcfcd5f0b5d14df3e659ef19b8c6820f93d
       with:
-        report_paths: junit.xml
+        report_paths: rust/junit.xml
         annotate_only: true
         check_annotations: false
         require_tests: true
@@ -175,8 +178,8 @@ jobs:
       with:
         name: evidence-${{ matrix.os }}
         path: |-
-          junit.xml
-          docs/validation/*json
+          rust/junit.xml
+          rust/docs/validation/*json
         if-no-files-found: error
     name: Check
   build:
@@ -190,6 +193,9 @@ jobs:
     timeout-minutes: 30
     outputs:
       artifact-id: ${{ steps.crate.outputs.artifact-id }}
+    defaults:
+      run:
+        working-directory: rust
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -199,7 +205,7 @@ jobs:
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
       with:
         artifact-ids: ${{ needs.target.outputs.notes-id }}
-        path: release-target
+        path: rust/release-target
     - name: Retain generated notes inside the crate
       run: cp release-target/release-changelog.md release-changelog.md
     - name: Install pinned Rust toolchain
@@ -218,7 +224,7 @@ jobs:
       id: crate
       with:
         name: trusted-crate
-        path: crate-release/*
+        path: rust/crate-release/*
         if-no-files-found: error
         retention-days: 7
   attest:
@@ -265,7 +271,7 @@ jobs:
       shell: bash
       env:
         VERSION: ${{ needs.target.outputs.version }}
-        TAG: v${{ needs.target.outputs.version }}
+        TAG: rust-v${{ needs.target.outputs.version }}
         GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
@@ -277,7 +283,7 @@ jobs:
     - name: Validate artifact before requesting credentials
       env:
         VERSION: ${{ needs.target.outputs.version }}
-        TAG: v${{ needs.target.outputs.version }}
+        TAG: rust-v${{ needs.target.outputs.version }}
         CRATE_VERIFY_ONLY: '1'
       run: |
         python3 - <<'PY'
@@ -338,8 +344,7 @@ jobs:
                 digest = hashlib.sha256(payload).hexdigest()
                 if (
                     digest != record["sha256"]
-                    or package.get("repository")
-                    != "https://github.com/mikejhill/launchline-rust"
+                    or package.get("repository") != "https://github.com/mikejhill/launchline"
                 ):
                     raise ValueError("Artifact checksum or repository mismatch")
                 return package, payload, digest
@@ -350,7 +355,7 @@ jobs:
                 request = urllib.request.Request(
                     f"{CrateUpload.API}/launchline/{version}",
                     headers={
-                        "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline-rust)"
+                        "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline)"
                     },
                 )
                 try:
@@ -391,7 +396,7 @@ jobs:
                         "Authorization": os.environ["CRATES_IO_TOKEN"],
                         "Content-Type": "application/octet-stream",
                         "Accept": "application/json",
-                        "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline-rust)",
+                        "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline)",
                     },
                 )
                 try:
@@ -437,7 +442,7 @@ jobs:
     - name: Publish prebuilt archive without executing package code
       env:
         VERSION: ${{ needs.target.outputs.version }}
-        TAG: v${{ needs.target.outputs.version }}
+        TAG: rust-v${{ needs.target.outputs.version }}
         CRATES_IO_TOKEN: ${{ steps.auth.outputs.token }}
       run: |
         python3 - <<'PY'
@@ -498,8 +503,7 @@ jobs:
                 digest = hashlib.sha256(payload).hexdigest()
                 if (
                     digest != record["sha256"]
-                    or package.get("repository")
-                    != "https://github.com/mikejhill/launchline-rust"
+                    or package.get("repository") != "https://github.com/mikejhill/launchline"
                 ):
                     raise ValueError("Artifact checksum or repository mismatch")
                 return package, payload, digest
@@ -510,7 +514,7 @@ jobs:
                 request = urllib.request.Request(
                     f"{CrateUpload.API}/launchline/{version}",
                     headers={
-                        "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline-rust)"
+                        "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline)"
                     },
                 )
                 try:
@@ -551,7 +555,7 @@ jobs:
                         "Authorization": os.environ["CRATES_IO_TOKEN"],
                         "Content-Type": "application/octet-stream",
                         "Accept": "application/json",
-                        "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline-rust)",
+                        "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline)",
                     },
                 )
                 try:
@@ -608,16 +612,16 @@ jobs:
       shell: bash
       env:
         VERSION: ${{ needs.target.outputs.version }}
-        TAG: v${{ needs.target.outputs.version }}
+        TAG: rust-v${{ needs.target.outputs.version }}
         GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+        [[ "$TAG" =~ ^rust-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
         ancestor=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .merge_base_commit.sha)
         test "$ancestor" = "$GITHUB_SHA" || { echo 'Release commit is no longer on main.' >&2; exit 1; }
         python3 - <<'PY'
         import json,os,pathlib,re
-        assert re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+',os.environ['TAG'])
+        assert re.fullmatch(r'rust-v[0-9]+\.[0-9]+\.[0-9]+',os.environ['TAG'])
         assert re.fullmatch(r'[0-9a-f]{40}',os.environ['GITHUB_SHA'])
         pathlib.Path('source-ref.json').write_text(json.dumps({'ref':'refs/tags/'+os.environ['TAG'],'sha':os.environ['GITHUB_SHA']}))
         PY
@@ -655,7 +659,7 @@ jobs:
       run: "python3 - <<'PY'\n\"\"\"Reconcile a GitHub release with an already-published, attested Cargo archive.\"\"\"\n\n\
         from __future__ import annotations\n\nimport hashlib\nimport json\nimport os\nimport re\nimport subprocess\nimport\
         \ tarfile\nimport tempfile\nimport urllib.request\nfrom pathlib import Path\n\n\nclass GitHubRelease:\n    \"\"\"\
-        Publish a complete draft only after immutable package and source checks.\"\"\"\n\n    REPO = \"mikejhill/launchline-rust\"\
+        Publish a complete draft only after immutable package and source checks.\"\"\"\n\n    REPO = \"mikejhill/launchline\"\
         \n\n    @staticmethod\n    def gh(*args: str) -> str:\n        \"\"\"Run only explicit GitHub CLI arguments, with\
         \ bounded execution.\"\"\"\n        try:\n            return subprocess.run(\n                [\"gh\", *args],\n \
         \               check=True,\n                capture_output=True,\n                text=True,\n                encoding=\"\
@@ -685,12 +689,12 @@ jobs:
         ,\n            headers={\"User-Agent\": f\"launchline-release/1 (github.com/{cls.REPO})\"},\n        )\n        with\
         \ urllib.request.urlopen(request, timeout=30) as response:\n            registry = json.load(response)[\"version\"\
         ]\n        if registry[\"checksum\"] != digest or registry[\"yanked\"]:\n            raise ValueError(\"Published\
-        \ crate differs or is yanked\")\n        tag = f\"v{version}\"\n        if cls.api(f\"commits/{tag}\")[\"sha\"] !=\
+        \ crate differs or is yanked\")\n        tag = f\"rust-v{version}\"\n        if cls.api(f\"commits/{tag}\")[\"sha\"] !=\
         \ source:\n            raise ValueError(\"Existing source tag differs; never create or move it\")\n        if cls.api(f\"\
         compare/{source}...main\")[\"merge_base_commit\"][\"sha\"] != source:\n            raise ValueError(\"Release source\
         \ is not on main\")\n        run = cls.api(f\"actions/runs/{os.environ['SOURCE_RUN_ID']}\")\n        if (\n      \
         \      run[\"head_sha\"] != source\n            or run[\"head_branch\"] != \"main\"\n            or run[\"event\"\
-        ] != \"push\"\n            or run[\"path\"] != \".github/workflows/release.yml\"\n            or run[\"status\"] not\
+        ] != \"push\"\n            or run[\"path\"] != \".github/workflows/rust-release.yml\"\n            or run[\"status\"] not\
         \ in (\"in_progress\", \"completed\")\n            or (run[\"status\"] == \"completed\" and run[\"conclusion\"] !=\
         \ \"success\")\n        ):\n            raise ValueError(\"Artifact run is not the successful source release\")\n\
         \        with tarfile.open(archive) as packaged:\n            prefix = f\"launchline-{version}/\"\n            vcs\
@@ -707,7 +711,7 @@ jobs:
         ,\n            str(archive),\n            \"--repo\",\n            cls.REPO,\n            \"--bundle\",\n        \
         \    str(downloaded),\n            \"--source-digest\",\n            source,\n            \"--source-ref\",\n    \
         \        \"refs/heads/main\",\n            \"--deny-self-hosted-runners\",\n            \"--signer-workflow\",\n \
-        \           f\"{cls.REPO}/.github/workflows/release.yml\",\n        )\n        provenance = directory / f\"launchline-{version}.crate.intoto.jsonl\"\
+        \           f\"{cls.REPO}/.github/workflows/rust-release.yml\",\n        )\n        provenance = directory / f\"launchline-{version}.crate.intoto.jsonl\"\
         \n        provenance.write_bytes(downloaded.read_bytes())\n        assets = [archive, directory / \"publish.json\"\
         , provenance]\n        checksums = directory / \"SHA256SUMS\"\n        checksums.write_text(\n            \"\".join(f\"\
         {cls.digest(path)}  {path.name}\\n\" for path in assets),\n            encoding=\"utf-8\",\n            newline=\"\

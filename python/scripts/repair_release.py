@@ -82,7 +82,7 @@ class ReleaseRepair:
             or run["head_branch"] != "main"
             or run["event"] != "push"
             or run["status"] != "completed"
-            or run["path"] != ".github/workflows/release.yml"
+            or run["path"] != ".github/workflows/python-release.yml"
         ):
             raise ValueError("Original artifact run does not match trusted source")
         jobs = [
@@ -149,7 +149,7 @@ class ReleaseRepair:
                     "--repo",
                     cls.REPOSITORY,
                     "--signer-workflow",
-                    f"{cls.REPOSITORY}/.github/workflows/release.yml",
+                    f"{cls.REPOSITORY}/.github/workflows/python-release.yml",
                     "--source-digest",
                     source,
                     "--source-ref",

@@ -14,7 +14,7 @@ import yaml
 def test_release_app_is_required_and_ci_remains_read_only() -> None:
     """The planner needs the release App and never checks out or runs PR code."""
     root = Path(__file__).resolve().parents[2]
-    ci_bytes = (root / ".github/workflows/ci.yml").read_bytes()
+    ci_bytes = (root.parent / ".github/workflows/rust-ci.yml").read_bytes()
     ci = yaml.safe_load(ci_bytes)
     assert ci["permissions"] == {"contents": "read"}
     assert b"secrets." not in ci_bytes
@@ -22,7 +22,9 @@ def test_release_app_is_required_and_ci_remains_read_only() -> None:
         not job.get("permissions") and not job.get("environment")
         for job in ci["jobs"].values()
     )
-    content = (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    content = (root.parent / ".github/workflows/rust-release.yml").read_text(
+        encoding="utf-8"
+    )
     workflow = yaml.safe_load(content)
     assert workflow["env"]["RELEASE_IDENTITY"] == "app"
     planner = workflow["jobs"]["release-please"]
@@ -65,7 +67,7 @@ def test_missing_release_app_fails_the_planner(
         pytest.skip("Bash is unavailable")
     root = Path(__file__).resolve().parents[2]
     workflow = yaml.safe_load(
-        (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        (root.parent / ".github/workflows/rust-release.yml").read_text(encoding="utf-8")
     )
     gate = workflow["jobs"]["release-please"]["steps"][1]
     result = subprocess.run(
@@ -109,7 +111,9 @@ def test_dispatch_guard_rejects_branch_races_before_package_execution(
     if not bash:
         pytest.skip("Bash is unavailable")
     root = Path(__file__).resolve().parents[2]
-    workflow = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
+    workflow = yaml.safe_load(
+        (root.parent / ".github/workflows/rust-ci.yml").read_text()
+    )
     script = workflow["jobs"]["check"]["steps"][1]["run"]
     source = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=root, text=True

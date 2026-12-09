@@ -42,8 +42,9 @@ are Cargo source distributions, not standalone native binaries.
    accepted only when every checksum/name record is identical, preserving their
    remote bytes; crate, metadata and provenance comparisons remain byte-exact.
 
-The trusted publisher remains mikejhill/launchline-rust, release.yml, environment
-crates-io, restricted to main. OIDC, attestation, source-tag and GitHub writer
+The crates.io trusted publisher is mikejhill/launchline, rust-release.yml, environment
+crates-io, restricted to main. Rust release tags are `rust-vX.Y.Z`; bare `vX.Y.Z`
+tags belong to the Python package. OIDC, attestation, source-tag and GitHub writer
 permissions stay isolated. Default Actions token permission remains read-only.
 No Rust PyPI credentials, long-lived publishing token or new trust is required.
 

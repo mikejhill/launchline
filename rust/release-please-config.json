@@ -3,15 +3,17 @@
   "release-type": "rust",
   "bump-minor-pre-major": true,
   "bump-patch-for-minor-pre-major": false,
-  "include-component-in-tag": false,
+  "include-component-in-tag": true,
   "include-v-in-tag": true,
   "draft": true,
   "force-tag-creation": true,
-  "pull-request-title-pattern": "chore: release ${version}",
-  "bootstrap-sha": "75260f00a497a8ae3c79ba3eebd912a997cc0012",
+  "pull-request-title-pattern": "chore(${component}): release ${version}",
+  "bootstrap-sha": "0a65cb74da74ec5181bff8992a1b45a91cb9a7cc",
+  "separate-pull-requests": true,
   "packages": {
-    ".": {
+    "rust": {
       "package-name": "launchline",
+      "component": "rust",
       "changelog-path": "CHANGELOG.md"
     }
   }

@@ -9,8 +9,9 @@
   "force-tag-creation": true,
   "pull-request-title-pattern": "chore: release ${version}",
   "bootstrap-sha": "c76182b462e87143b21d4bb1cb16d0a1eddcffdc",
+  "separate-pull-requests": true,
   "packages": {
-    ".": {
+    "python": {
       "package-name": "launchline",
       "changelog-path": "CHANGELOG.md"
     }

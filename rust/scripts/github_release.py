@@ -16,7 +16,7 @@ from pathlib import Path
 class GitHubRelease:
     """Publish a complete draft only after immutable package and source checks."""
 
-    REPO = "mikejhill/launchline-rust"
+    REPO = "mikejhill/launchline"
 
     @staticmethod
     def gh(*args: str) -> str:
@@ -88,7 +88,7 @@ class GitHubRelease:
             registry = json.load(response)["version"]
         if registry["checksum"] != digest or registry["yanked"]:
             raise ValueError("Published crate differs or is yanked")
-        tag = f"v{version}"
+        tag = f"rust-v{version}"
         if cls.api(f"commits/{tag}")["sha"] != source:
             raise ValueError("Existing source tag differs; never create or move it")
         if cls.api(f"compare/{source}...main")["merge_base_commit"]["sha"] != source:
@@ -98,7 +98,7 @@ class GitHubRelease:
             run["head_sha"] != source
             or run["head_branch"] != "main"
             or run["event"] != "push"
-            or run["path"] != ".github/workflows/release.yml"
+            or run["path"] != ".github/workflows/rust-release.yml"
             or run["status"] not in ("in_progress", "completed")
             or (run["status"] == "completed" and run["conclusion"] != "success")
         ):
@@ -138,7 +138,7 @@ class GitHubRelease:
             "refs/heads/main",
             "--deny-self-hosted-runners",
             "--signer-workflow",
-            f"{cls.REPO}/.github/workflows/release.yml",
+            f"{cls.REPO}/.github/workflows/rust-release.yml",
         )
         provenance = directory / f"launchline-{version}.crate.intoto.jsonl"
         provenance.write_bytes(downloaded.read_bytes())

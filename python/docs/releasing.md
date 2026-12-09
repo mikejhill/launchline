@@ -65,7 +65,8 @@ The build retains wheel, sdist, reviewed notes, `release-manifest.json` and
 Provenance covers distributions, manifest and checksums. The GitHub release keeps
 release-please's changelog notes and receives the tested distributions, manifest
 and checksums. PyPI consumes only `dist/` after build/provenance verification, using
-the existing `pypi` reviewer gate and OIDC trusted publisher. Environment, branch
+the existing `pypi` reviewer gate and OIDC trusted publisher (workflow
+`python-release.yml`). Python release tags stay `vX.Y.Z`. Environment, branch
 and immutable-tag protections remain in place.
 
 The shared Python/Rust contract stages a draft during the build and registry

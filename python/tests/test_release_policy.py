@@ -38,7 +38,9 @@ class TestPublisherPolicy:
         """Only a current main ancestor and matching tag can reach upload."""
         root = Path(__file__).resolve().parents[1]
         workflow = yaml.safe_load(
-            (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+            (root.parent / ".github/workflows/python-release.yml").read_text(
+                encoding="utf-8"
+            )
         )
         publisher = workflow["jobs"]["github-release"]
         assert "github.actor == 'mikejhill'" in publisher["if"], (

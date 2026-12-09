@@ -1,7 +1,7 @@
 # LaunchLine
 
 [![CI](https://github.com/mikejhill/launchline/actions/workflows/ci.yml/badge.svg)](https://github.com/mikejhill/launchline/actions/workflows/ci.yml)
-[![Release](https://github.com/mikejhill/launchline/actions/workflows/release.yml/badge.svg)](https://github.com/mikejhill/launchline/actions/workflows/release.yml)
+[![Release](https://github.com/mikejhill/launchline/actions/workflows/python-release.yml/badge.svg)](https://github.com/mikejhill/launchline/actions/workflows/python-release.yml)
 [![PyPI](https://img.shields.io/pypi/v/launchline)](https://pypi.org/project/launchline/)
 [![Python](https://img.shields.io/pypi/pyversions/launchline)](https://pypi.org/project/launchline/)
 
@@ -60,7 +60,7 @@ pip install launchline
 
 ```sh
 git clone https://github.com/mikejhill/launchline.git
-cd launchline
+cd launchline/python
 uv tool install .
 ```
 
@@ -68,7 +68,7 @@ uv tool install .
 
 ```sh
 git clone https://github.com/mikejhill/launchline.git
-cd launchline
+cd launchline/python
 uv sync --group dev
 uv run launchline
 ```
@@ -282,7 +282,7 @@ MIT
 
 ## See Also
 
-- **[LaunchLine (Rust)](https://github.com/mikejhill/launchline-rust)** — a Rust
+- **[LaunchLine (Rust)](https://github.com/mikejhill/launchline/tree/main/rust)** — a Rust
   implementation with the shared configuration and keyboard contract,
   ships as a single native binary.
 

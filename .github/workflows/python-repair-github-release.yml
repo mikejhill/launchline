@@ -1,4 +1,4 @@
-name: Repair GitHub release assets
+name: Python repair GitHub release assets
 'on':
   workflow_dispatch:
     inputs:
@@ -17,7 +17,7 @@ name: Repair GitHub release assets
 permissions:
   contents: read
 concurrency:
-  group: release
+  group: release-python
   cancel-in-progress: false
 jobs:
   prepare:
@@ -32,6 +32,9 @@ jobs:
     outputs:
       source-sha: ${{ steps.verify.outputs.source_sha }}
       artifact-id: ${{ steps.dist.outputs.artifact-id }}
+    defaults:
+      run:
+        working-directory: python
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -42,7 +45,7 @@ jobs:
         name: trusted-release
         run-id: ${{ inputs.source-run-id }}
         github-token: ${{ github.token }}
-        path: release
+        path: python/release
     - name: Verify original source, registry hashes and attestation
       id: verify
       env:
@@ -54,7 +57,7 @@ jobs:
       id: dist
       with:
         name: verified-repair
-        path: release/
+        path: python/release/
         if-no-files-found: error
         retention-days: 7
   github-release:

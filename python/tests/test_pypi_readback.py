@@ -43,7 +43,9 @@ class TestPyPIReadback:
         """Run unchanged workflow Python with only network, time and cwd replaced."""
         root = Path(__file__).resolve().parents[1]
         workflow = yaml.safe_load(
-            (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+            (root.parent / ".github/workflows/python-release.yml").read_text(
+                encoding="utf-8"
+            )
         )
         step = next(
             step

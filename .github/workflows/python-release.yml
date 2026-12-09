@@ -1,4 +1,4 @@
-name: Release
+name: Python release
 'on':
   push:
     branches:
@@ -9,7 +9,7 @@ permissions:
 env:
   RELEASE_IDENTITY: app
 concurrency:
-  group: release
+  group: release-python
   cancel-in-progress: false
 jobs:
   release-please:
@@ -20,8 +20,8 @@ jobs:
     environment: main
     outputs:
       version: ${{ steps.target.outputs.version }}
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
+      release_created: ${{ steps.release.outputs['python--release_created'] }}
+      tag_name: ${{ steps.release.outputs['python--tag_name'] }}
     steps:
     # Release identity: the owner's release App, so release PR events start every check.
     - id: app-token
@@ -64,14 +64,14 @@ jobs:
       id: release
       with:
         token: ${{ steps.app-token.outputs.token }}
-        config-file: release-please-config.json
-        manifest-file: .release-please-manifest.json
+        config-file: python/release-please-config.json
+        manifest-file: python/.release-please-manifest.json
     - name: Validate created release tag and exact source
       id: target
-      if: steps.release.outputs.release_created == 'true'
+      if: steps.release.outputs['python--release_created'] == 'true'
       env:
         GH_TOKEN: ${{ github.token }}
-        TAG: ${{ steps.release.outputs.tag_name }}
+        TAG: ${{ steps.release.outputs['python--tag_name'] }}
       run: |
         set -euo pipefail
         [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
@@ -98,6 +98,9 @@ jobs:
         - '3.12'
         - '3.13'
         - '3.14'
+    defaults:
+      run:
+        working-directory: python
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -114,7 +117,7 @@ jobs:
       if: always()
       uses: mikepenz/action-junit-report@6ef3fdcfcd5f0b5d14df3e659ef19b8c6820f93d
       with:
-        report_paths: junit.xml
+        report_paths: python/junit.xml
         annotate_only: true
         check_annotations: false
         check_retries: false
@@ -124,8 +127,8 @@ jobs:
       with:
         name: evidence-${{ matrix.os }}-${{ matrix.python }}
         path: |
-          junit.xml
-          docs/validation/*json
+          python/junit.xml
+          python/docs/validation/*json
         if-no-files-found: error
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
@@ -137,6 +140,9 @@ jobs:
     timeout-minutes: 20
     outputs:
       artifact-id: ${{ steps.dist.outputs.artifact-id }}
+    defaults:
+      run:
+        working-directory: python
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -152,7 +158,7 @@ jobs:
         python3 - <<'PY'
         import os,pathlib
         p=pathlib.Path('README.md')
-        p.write_text(p.read_text().replace('(docs/', '(https://raw.githubusercontent.com/'+os.environ['GITHUB_REPOSITORY']+'/v'+os.environ['VERSION']+'/docs/'))
+        p.write_text(p.read_text().replace('(docs/', '(https://raw.githubusercontent.com/'+os.environ['GITHUB_REPOSITORY']+'/v'+os.environ['VERSION']+'/python/docs/'))
         PY
         uv build
         uv run python scripts/package_smoke.py
@@ -165,10 +171,10 @@ jobs:
       with:
         name: trusted-release
         path: |-
-          dist/*
-          release-notes.md
-          release-manifest.json
-          SHA256SUMS
+          python/dist/*
+          python/release-notes.md
+          python/release-manifest.json
+          python/SHA256SUMS
         if-no-files-found: error
         retention-days: 7
     name: Build

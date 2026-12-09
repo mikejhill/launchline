@@ -1,7 +1,7 @@
 # Asynchronous seeded mutation testing
 
-[Mutation executions](https://github.com/mikejhill/launchline-rust/actions/workflows/mutation.yml)
-and [durable alert reconciliation](https://github.com/mikejhill/launchline-rust/actions/workflows/mutation-alerts.yml)
+[Mutation executions](https://github.com/mikejhill/launchline/actions/workflows/rust-mutation.yml)
+and [durable alert reconciliation](https://github.com/mikejhill/launchline/actions/workflows/rust-mutation-alerts.yml)
 run independently of pull-request CI, release validation and publication.
 
 The campaign runs after default-branch pushes, each Monday at 06:17 UTC, or

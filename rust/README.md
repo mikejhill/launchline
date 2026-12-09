@@ -1,11 +1,11 @@
 # LaunchLine (Rust)
 
-[![CI](https://github.com/mikejhill/launchline-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/mikejhill/launchline-rust/actions/workflows/ci.yml)
-[![Release](https://github.com/mikejhill/launchline-rust/actions/workflows/release.yml/badge.svg)](https://github.com/mikejhill/launchline-rust/actions/workflows/release.yml)
+[![CI](https://github.com/mikejhill/launchline/actions/workflows/ci.yml/badge.svg)](https://github.com/mikejhill/launchline/actions/workflows/ci.yml)
+[![Release](https://github.com/mikejhill/launchline/actions/workflows/rust-release.yml/badge.svg)](https://github.com/mikejhill/launchline/actions/workflows/rust-release.yml)
 
-> **Rust rewrite of [LaunchLine](https://github.com/mikejhill/launchline)** —
-> shared configuration and keyboard contract. See the
-> [Python version](https://github.com/mikejhill/launchline) for the original.
+> **Rust implementation of [LaunchLine](https://github.com/mikejhill/launchline)** —
+> shared configuration and keyboard contract with the
+> [Python implementation](https://github.com/mikejhill/launchline/tree/main/python).
 
 A lightweight terminal launcher for interactive CLI tools. Define your frequently
 used commands in a TOML config file, then pick them from a fuzzy-searchable menu
@@ -64,13 +64,13 @@ checksums and signed provenance; standalone native binary bundles are not produc
 ### Build a checkout
 
 ```sh
-git clone https://github.com/mikejhill/launchline-rust.git
-cd launchline-rust
+git clone https://github.com/mikejhill/launchline.git
+cd launchline/rust
 cargo build --release --locked
 # Binary: target/release/launchline (launchline.exe on Windows)
 ```
 
-The separate [Python implementation](https://github.com/mikejhill/launchline) is
+The [Python implementation](https://github.com/mikejhill/launchline/tree/main/python) is
 installed from PyPI with `pip install launchline`. The former Rust Python-download
 wrapper is retained as historical source/test tooling and is not published.
 See [release process and registry setup](docs/releasing.md).
@@ -296,7 +296,7 @@ MIT
 
 ## See Also
 
-- **[LaunchLine (Python)](https://github.com/mikejhill/launchline)** — the
+- **[LaunchLine (Python)](https://github.com/mikejhill/launchline/tree/main/python)** — the
   original Python version. Installable via `pip install launchline`.
   See the compatibility matrix for verified behavior and runtime differences.
 

@@ -51,7 +51,7 @@ class ReleaseArtifacts:
         if re.fullmatch(r"[0-9a-f]{40}", revision) is None:
             raise ValueError("Release source must be an immutable commit")
         manifest = json.loads((root / ".release-please-manifest.json").read_text())
-        if manifest != {".": version}:
+        if manifest != {"python": version}:
             raise ValueError("Reviewed release manifest does not match tag version")
         changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
         heading = re.search(

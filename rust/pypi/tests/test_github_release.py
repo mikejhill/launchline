@@ -87,7 +87,7 @@ def test_verified_release_reconciliation(
                 "package": {
                     "name": "launchline",
                     "vers": "0.2.0",
-                    "repository": "https://github.com/mikejhill/launchline-rust",
+                    "repository": "https://github.com/mikejhill/launchline",
                 },
             }
         ),
@@ -128,7 +128,7 @@ def test_verified_release_reconciliation(
                         "head_sha": "a" * 40,
                         "head_branch": "main",
                         "event": "pull_request" if scenario == "wrong-run" else "push",
-                        "path": ".github/workflows/release.yml",
+                        "path": ".github/workflows/rust-release.yml",
                         "status": "completed",
                         "conclusion": "success",
                     }
@@ -142,7 +142,7 @@ def test_verified_release_reconciliation(
                     "manifest-conflict",
                 ):
                     release = {
-                        "tag_name": "v0.2.0",
+                        "tag_name": "rust-v0.2.0",
                         "draft": scenario == "partial",
                         "assets": [],
                     }
@@ -167,7 +167,7 @@ def test_verified_release_reconciliation(
             raise AssertionError(args)
         elif args[:2] == ("release", "create"):
             assert "--draft" in args and "--verify-tag" in args
-            release = {"tag_name": "v0.2.0", "draft": True, "assets": []}
+            release = {"tag_name": "rust-v0.2.0", "draft": True, "assets": []}
         elif args[:2] == ("release", "view"):
             return json.dumps({"databaseId": 42})
         elif args[:2] == ("release", "upload"):
@@ -244,10 +244,10 @@ def test_release_workflows_require_review_and_preserve_publisher_isolation() -> 
     """New versions need reviewed release PRs; page repair cannot publish packages."""
     root = Path(__file__).resolve().parents[2]
     normal = yaml.safe_load(
-        (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        (root.parent / ".github/workflows/rust-release.yml").read_text(encoding="utf-8")
     )
     repair = yaml.safe_load(
-        (root / ".github/workflows/repair-github-release.yml").read_text(
+        (root.parent / ".github/workflows/rust-repair-github-release.yml").read_text(
             encoding="utf-8"
         )
     )
@@ -260,7 +260,7 @@ def test_release_workflows_require_review_and_preserve_publisher_isolation() -> 
     assert config["release-type"] == "rust" and config["draft"]
     cargo = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
     assert config["force-tag-creation"]
-    assert manifest["."] == cargo["package"]["version"], (
+    assert manifest["rust"] == cargo["package"]["version"], (
         "Release PRs must update Cargo and the manifest together, without freezing the bootstrap version"
     )
     assert normal["jobs"]["target"]["needs"] == ["release-please"]

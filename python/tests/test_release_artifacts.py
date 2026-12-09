@@ -27,7 +27,7 @@ class TestReleaseArtifacts:
     ) -> None:
         """Create minimal archives without installing or executing package code."""
         (root / "dist").mkdir()
-        (root / ".release-please-manifest.json").write_text('{".":"0.4.1"}')
+        (root / ".release-please-manifest.json").write_text('{"python":"0.4.1"}')
         (root / "CHANGELOG.md").write_text(
             "# Changelog\n\n## [Unreleased]\n\n## [0.4.1] - 2026-10-25\n\n"
             "### Fixed\n\n- Reviewed change\n\n## [0.4.0] - 2026-10-23\n\n- Old\n"
@@ -108,7 +108,9 @@ class TestReleaseArtifacts:
         """Fail closed for version/source/package/changelog inconsistencies."""
         self._fixture(tmp_path, "0.4.0" if fault == "metadata" else "0.4.1")
         if fault == "manifest":
-            (tmp_path / ".release-please-manifest.json").write_text('{".":"0.4.0"}')
+            (tmp_path / ".release-please-manifest.json").write_text(
+                '{"python":"0.4.0"}'
+            )
         elif fault == "changelog":
             (tmp_path / "CHANGELOG.md").write_text("# Changelog\n")
         elif fault == "extra-file":
@@ -179,7 +181,9 @@ class TestRegistryRetry:
         from unittest.mock import patch
 
         root = Path(__file__).resolve().parents[1]
-        workflow = yaml.safe_load((root / ".github/workflows/release.yml").read_text())
+        workflow = yaml.safe_load(
+            (root.parent / ".github/workflows/python-release.yml").read_text()
+        )
         step = workflow["jobs"]["pypi"]["steps"][1]["run"]
         code = step.split("\n", 1)[1].rsplit("\nPY", 1)[0]
         directory = tmp_path / "release/dist"
@@ -234,7 +238,7 @@ class TestReleaseArchitecture:
     def test_release_pr_keeps_protections_and_current_version(self) -> None:
         """Bootstrap shipped 0.4.1; the release App is required; nothing approves."""
         root = Path(__file__).resolve().parents[1]
-        content = (root / ".github/workflows/release.yml").read_text()
+        content = (root.parent / ".github/workflows/python-release.yml").read_text()
         workflow = yaml.safe_load(content)
         job = workflow["jobs"]["release-please"]
         app_token = job["steps"][0]
@@ -269,8 +273,8 @@ class TestReleaseArchitecture:
         assert "gh workflow run" not in content
         assert 'test "$actual" = "$GITHUB_SHA"' in job["steps"][3]["run"]
         manifest = json.loads((root / ".release-please-manifest.json").read_text())
-        assert set(manifest) == {"."}
-        assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", manifest["."])
+        assert set(manifest) == {"python"}
+        assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", manifest["python"])
         assert "## [0.4.1]" in (root / "CHANGELOG.md").read_text()
         config = json.loads((root / "release-please-config.json").read_text())
         assert config["bootstrap-sha"] == "c76182b462e87143b21d4bb1cb16d0a1eddcffdc"
@@ -295,7 +299,9 @@ class TestReleaseArchitecture:
             "scripts/release_artifacts.py"
             in workflow["jobs"]["build"]["steps"][2]["run"]
         )
-        ci = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
+        ci = yaml.safe_load(
+            (root.parent / ".github/workflows/python-ci.yml").read_text()
+        )
         assert "expected-sha" in ci["on"]["workflow_dispatch"]["inputs"]
         assert "git rev-parse HEAD" in ci["jobs"]["check"]["steps"][1]["run"]
 
@@ -312,7 +318,9 @@ class TestReleaseIdentity:
     ) -> None:
         """A missing App token stops the job with an explicit error."""
         root = Path(__file__).resolve().parents[1]
-        workflow = yaml.safe_load((root / ".github/workflows/release.yml").read_text())
+        workflow = yaml.safe_load(
+            (root.parent / ".github/workflows/python-release.yml").read_text()
+        )
         step = workflow["jobs"]["release-please"]["steps"][1]
         bash = (
             str(Path(os.environ["PROGRAMFILES"]) / "Git/bin/bash.exe")
@@ -346,7 +354,9 @@ class TestReleaseDispatch:
     ) -> None:
         """Fail if a release PR branch moves before the matrix checkout."""
         root = Path(__file__).resolve().parents[1]
-        ci = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
+        ci = yaml.safe_load(
+            (root.parent / ".github/workflows/python-ci.yml").read_text()
+        )
         body = ci["jobs"]["check"]["steps"][1]["run"]
         bash = (
             str(Path(os.environ["PROGRAMFILES"]) / "Git/bin/bash.exe")

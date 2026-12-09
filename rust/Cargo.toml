@@ -8,8 +8,8 @@ include = ["src/**", "tests/**", "examples/**", "assets/**", "docs/**", "Cargo.t
 description = "A lightweight terminal launcher for interactive CLI tools."
 license = "MIT"
 readme = "README.md"
-homepage = "https://github.com/mikejhill/launchline-rust"
-repository = "https://github.com/mikejhill/launchline-rust"
+homepage = "https://github.com/mikejhill/launchline"
+repository = "https://github.com/mikejhill/launchline"
 keywords = ["terminal", "launcher", "cli", "menu"]
 categories = ["command-line-utilities"]
 

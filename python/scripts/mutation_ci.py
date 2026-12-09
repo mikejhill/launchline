@@ -195,7 +195,7 @@ class MutationRunner:
     def run(root: Path, environment: dict[str, str]) -> int:
         """Collect both suites; never mistake tracked historical JSON for new output."""
         policy = MutationEvidence.policy(
-            json.loads((root / ".github/mutation-policy.json").read_text())
+            json.loads((root / "mutation-policy.json").read_text())
         )
         if environment["GITHUB_REF"] != "refs/heads/" + environment["DEFAULT_BRANCH"]:
             raise ValueError("Mutation execution requires the default branch")
@@ -321,10 +321,15 @@ class MutationAlerts:
     LABEL = "mutation-alert"
     STATE = "<!-- mutation-state-v1:"
 
-    def __init__(self, client: GitHub, repository: str) -> None:
-        """Limit all API paths to the owning, explicitly configured repository."""
-        if repository not in {"mikejhill/launchline", "mikejhill/launchline-rust"}:
+    def __init__(self, client: GitHub, repository: str, package: str) -> None:
+        """Limit all API paths to the owning repository and one monorepo package."""
+        if repository != "mikejhill/launchline":
             raise ValueError("Unexpected alert repository")
+        if package not in {"python", "rust"}:
+            raise ValueError("Mutation evidence requires a known package")
+        self.package = package
+        # Alerts for each implementation are tracked independently.
+        self.prefix = f"{self.PREFIX}{package}:"
         self.client = client
         self.repository = repository
         self.base = f"repos/{repository}"
@@ -383,13 +388,14 @@ class MutationAlerts:
         """Validate source identity and idempotently reconcile computed outcomes."""
         run_id = MutationEvidence.integer(event["id"], 1)
         run = self.client.api(f"{self.base}/actions/runs/{run_id}")
+        package = self.package
         repository = self.client.api(self.base)
         default = repository["default_branch"]
         if (
             run["head_branch"] != default
             or run["head_repository"]["full_name"] != self.repository
             or run["event"] not in {"push", "schedule", "workflow_dispatch"}
-            or run["path"] != ".github/workflows/mutation.yml"
+            or run["path"] != f".github/workflows/{package}-mutation.yml"
             or not re.fullmatch(r"[0-9a-f]{40}", run["head_sha"])
             or not self.descendant(run["head_sha"], default)
         ):
@@ -411,12 +417,12 @@ class MutationAlerts:
         try:
             policy = MutationEvidence.policy(
                 json.loads(
-                    self.content(".github/mutation-policy.json", run["head_sha"])
+                    self.content(f"{package}/mutation-policy.json", run["head_sha"])
                 )
             )
             harnesses = {
                 suite["script"]: MutationEvidence.digest(
-                    self.content(suite["script"], run["head_sha"])
+                    self.content(f"{package}/{suite['script']}", run["head_sha"])
                 )
                 for suite in policy["suites"]
             }
@@ -484,15 +490,15 @@ class MutationAlerts:
         prior = [
             self.state(issue)
             for issue in issues
-            if self.PREFIX in (issue.get("body") or "")
+            if self.prefix in (issue.get("body") or "")
         ]
         if any(
             state is not None and self.sequence(state) > self.sequence(run)
             for state in prior
         ):
             return {"status": "stale", "reason": "Newer durable alert evidence exists"}
-        finding_marker = f"{self.PREFIX}findings:{assessment['scope']} -->"
-        execution_marker = f"{self.PREFIX}execution -->"
+        finding_marker = f"{self.prefix}findings:{assessment['scope']} -->"
+        execution_marker = f"{self.prefix}execution -->"
 
         def find(marker: str) -> dict[str, Any] | None:
             matches = [issue for issue in issues if marker in (issue.get("body") or "")]
@@ -568,6 +574,7 @@ class MutationAlerts:
             if kind == "findings"
             else "Mutation execution needs attention"
         )
+        title = f"{self.package.capitalize()}: {title}"
         counts = ", ".join(
             f"{name}: {assessment.get(name, 'unknown')}"
             for name in (
@@ -642,9 +649,9 @@ def main() -> None:
             payload = json.loads(result.read_text(encoding="utf-8"))
         except (ValueError, UnicodeError, RecursionError):
             payload = None
-    assessment = MutationAlerts(GitHub(), os.environ["GITHUB_REPOSITORY"]).reconcile(
-        event["workflow_run"], payload
-    )
+    assessment = MutationAlerts(
+        GitHub(), os.environ["GITHUB_REPOSITORY"], os.environ["MUTATION_PACKAGE"]
+    ).reconcile(event["workflow_run"], payload)
     summary = (
         "## Mutation alert reconciliation\n\n```json\n"
         + json.dumps(assessment, indent=2)

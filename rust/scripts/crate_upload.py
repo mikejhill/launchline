@@ -55,8 +55,7 @@ class CrateUpload:
         digest = hashlib.sha256(payload).hexdigest()
         if (
             digest != record["sha256"]
-            or package.get("repository")
-            != "https://github.com/mikejhill/launchline-rust"
+            or package.get("repository") != "https://github.com/mikejhill/launchline"
         ):
             raise ValueError("Artifact checksum or repository mismatch")
         return package, payload, digest
@@ -67,7 +66,7 @@ class CrateUpload:
         request = urllib.request.Request(
             f"{CrateUpload.API}/launchline/{version}",
             headers={
-                "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline-rust)"
+                "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline)"
             },
         )
         try:
@@ -108,7 +107,7 @@ class CrateUpload:
                 "Authorization": os.environ["CRATES_IO_TOKEN"],
                 "Content-Type": "application/octet-stream",
                 "Accept": "application/json",
-                "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline-rust)",
+                "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline)",
             },
         )
         try:

@@ -1,4 +1,4 @@
-name: CI
+name: Rust CI
 'on':
   workflow_call: null
   workflow_dispatch:
@@ -13,16 +13,10 @@ name: CI
         type: string
         required: false
         default: ''
-  push:
-    branches:
-    - main
-  pull_request:
-    branches:
-    - main
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-rust-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   check:
@@ -41,6 +35,9 @@ jobs:
         - os: macos-latest
           target: aarch64-apple-darwin
           artifact: launchline-macos-arm64
+    defaults:
+      run:
+        working-directory: rust
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -83,7 +80,7 @@ jobs:
       if: always()
       uses: mikepenz/action-junit-report@6ef3fdcfcd5f0b5d14df3e659ef19b8c6820f93d
       with:
-        report_paths: junit.xml
+        report_paths: rust/junit.xml
         annotate_only: true
         check_annotations: false
         require_tests: true
@@ -92,7 +89,7 @@ jobs:
       with:
         name: evidence-${{ matrix.os }}
         path: |-
-          junit.xml
-          docs/validation/*json
+          rust/junit.xml
+          rust/docs/validation/*json
         if-no-files-found: error
     name: Check

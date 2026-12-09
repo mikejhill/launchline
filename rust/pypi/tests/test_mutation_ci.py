@@ -16,6 +16,8 @@ import yaml
 ROOT = next(
     p for p in Path(__file__).parents if (p / "scripts/mutation_ci.py").is_file()
 )
+REPOSITORY_ROOT = ROOT.parent
+PACKAGE = ROOT.name
 MODULE = runpy.run_path(str(ROOT / "scripts/mutation_ci.py"))
 EVIDENCE = MODULE["MutationEvidence"]
 ALERTS = MODULE["MutationAlerts"]
@@ -80,7 +82,7 @@ class FakeGitHub(MODULE["GitHub"]):
             "head_branch": "main",
             "head_repository": {"full_name": self.repository},
             "event": "push",
-            "path": ".github/workflows/mutation.yml",
+            "path": f".github/workflows/{PACKAGE}-mutation.yml",
             "workflow_id": 50,
             "status": "completed",
             "conclusion": conclusion,
@@ -143,9 +145,11 @@ class FakeGitHub(MODULE["GitHub"]):
             return copy.deepcopy(self.run)
         if "/contents/" in path:
             filename = path.split("/contents/", 1)[1].split("?", 1)[0]
+            assert filename.startswith(f"{PACKAGE}/")
+            filename = filename.removeprefix(f"{PACKAGE}/")
             content = (
                 json.dumps(self.policy).encode()
-                if filename == ".github/mutation-policy.json"
+                if filename == "mutation-policy.json"
                 else self.harnesses[filename]
             )
             return {"type": "file", "content": base64.b64encode(content).decode()}
@@ -170,7 +174,9 @@ class FakeGitHub(MODULE["GitHub"]):
 
     def publish(self, payload: object) -> dict[str, Any]:
         """Run the real reconciliation code against this fake service."""
-        return ALERTS(self, self.repository).reconcile(copy.deepcopy(self.run), payload)
+        return ALERTS(self, self.repository, PACKAGE).reconcile(
+            copy.deepcopy(self.run), payload
+        )
 
 
 class TestMutationAlerts:
@@ -321,9 +327,9 @@ class TestMutationAlerts:
         event = copy.deepcopy(client.run)
         client.run["run_attempt"] = 2
         assert (
-            ALERTS(client, client.repository).reconcile(event, client.evidence())[
-                "status"
-            ]
+            ALERTS(client, client.repository, PACKAGE).reconcile(
+                event, client.evidence()
+            )["status"]
             == "stale"
         )
         assert len(client.writes) == 1
@@ -406,9 +412,13 @@ class TestMutationWorkflow:
 
     def test_workflow_trigger_permissions_and_inline_source(self) -> None:
         """Keep execution read-only and alert code independent of artifact code."""
-        worker = yaml.safe_load((ROOT / ".github/workflows/mutation.yml").read_text())
+        worker = yaml.safe_load(
+            (REPOSITORY_ROOT / f".github/workflows/{PACKAGE}-mutation.yml").read_text()
+        )
         publisher = yaml.safe_load(
-            (ROOT / ".github/workflows/mutation-alerts.yml").read_text()
+            (
+                REPOSITORY_ROOT / f".github/workflows/{PACKAGE}-mutation-alerts.yml"
+            ).read_text()
         )
         assert set(worker["on"]) == {"push", "schedule", "workflow_dispatch"}
         assert worker["on"]["push"]["branches"] == ["main"]
@@ -434,8 +444,8 @@ class TestMutationWorkflow:
 
     def test_pr_release_and_composite_gates_do_not_run_mutation(self) -> None:
         """PR and release pipelines preserve other checks without mutation work."""
-        for name in ["ci.yml", "release.yml"]:
-            text = (ROOT / ".github/workflows" / name).read_text()
+        for name in ["ci.yml", f"{PACKAGE}-ci.yml", f"{PACKAGE}-release.yml"]:
+            text = (REPOSITORY_ROOT / ".github/workflows" / name).read_text()
             assert "scripts/mutation_check.py" not in text
             assert "scripts/mutate_menus.py" not in text
             assert "poe mutation" not in text
@@ -456,10 +466,9 @@ class TestMutationCollector:
     def fixture(root: Path, threshold: float, statuses: list[str]) -> dict[str, str]:
         """Use tiny child scripts, without running a mutation campaign in PR tests."""
         configured = policy(threshold)
-        (root / ".github").mkdir()
         (root / "scripts").mkdir()
         (root / "docs/validation").mkdir(parents=True)
-        (root / ".github/mutation-policy.json").write_text(json.dumps(configured))
+        (root / "mutation-policy.json").write_text(json.dumps(configured))
         for index, suite in enumerate(configured["suites"]):
             records = [
                 {**item, "status": statuses[index * 2 + n]}

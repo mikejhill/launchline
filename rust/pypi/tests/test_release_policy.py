@@ -49,7 +49,7 @@ class TestCratePublisher:
                     "package": {
                         "name": "launchline",
                         "vers": "0.1.0",
-                        "repository": "https://github.com/mikejhill/launchline-rust",
+                        "repository": "https://github.com/mikejhill/launchline",
                     },
                 }
             ),
@@ -150,7 +150,9 @@ class TestCratePublisher:
         """No wrapper/binary publisher or checked-out package code receives credentials."""
         root = Path(__file__).resolve().parents[2]
         workflow = yaml.safe_load(
-            (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+            (root.parent / ".github/workflows/rust-release.yml").read_text(
+                encoding="utf-8"
+            )
         )
         assert "pypi" not in workflow["jobs"], "Rust packages publish only to crates.io"
         publisher = workflow["jobs"]["crates"]
@@ -196,7 +198,9 @@ class TestSourceTagPolicy:
         """Conflicting refs fail and source-only retries preserve immutable tags."""
         root = Path(__file__).resolve().parents[2]
         workflow = yaml.safe_load(
-            (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+            (root.parent / ".github/workflows/rust-release.yml").read_text(
+                encoding="utf-8"
+            )
         )
         job = workflow["jobs"]["source-tag"]
         assert job["permissions"] == {"contents": "write"}
@@ -231,7 +235,7 @@ gh() {
                 "SCENARIO": scenario,
                 "GITHUB_SHA": "a" * 40,
                 "GITHUB_REPOSITORY": "fixture/launchline",
-                "TAG": "v0.1.0",
+                "TAG": "rust-v0.1.0",
             },
             capture_output=True,
             text=True,
@@ -250,10 +254,12 @@ class TestReleaseCheckParity:
     def test_release_and_pr_checks_match_except_checkout_ref(self) -> None:
         root = Path(__file__).resolve().parents[2]
         ci = yaml.safe_load(
-            (root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+            (root.parent / ".github/workflows/rust-ci.yml").read_text(encoding="utf-8")
         )
         release = yaml.safe_load(
-            (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+            (root.parent / ".github/workflows/rust-release.yml").read_text(
+                encoding="utf-8"
+            )
         )
         expected = ci["jobs"]["check"]
         expected["steps"][0]["with"]["ref"] = "${{ github.sha }}"
@@ -276,7 +282,9 @@ class TestPreUploadSourcePolicy:
     ) -> None:
         root = Path(__file__).resolve().parents[2]
         workflow = yaml.safe_load(
-            (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+            (root.parent / ".github/workflows/rust-release.yml").read_text(
+                encoding="utf-8"
+            )
         )
         steps = workflow["jobs"]["crates"]["steps"]
         body = next(
@@ -321,7 +329,7 @@ gh() {
                 "SCENARIO": scenario,
                 "GITHUB_SHA": "a" * 40,
                 "GITHUB_REPOSITORY": "fixture/launchline",
-                "TAG": "v0.1.0",
+                "TAG": "rust-v0.1.0",
                 "VERSION": "0.1.0",
             },
             capture_output=True,
