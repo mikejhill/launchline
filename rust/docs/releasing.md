@@ -14,7 +14,13 @@ are Cargo source distributions, not standalone native binaries.
    publish packages.
 2. Review and merge that PR through normal CI and review rules. The pinned action
    creates its immutable tag and a draft GitHub Release. The workflow never
-   approves PR reviews or merges PRs. Release-please acts as the owner's release
+   approves PR reviews. By default the owner merges release PRs. With repository
+   auto-merge on and variable `RELEASE_AUTO_MERGE=true`, a separate `auto-merge`
+   job arms squash auto-merge on open, App-authored release-please PRs, pinned to
+   their head commit. The required `CI passed` check gates the merge, and the job
+   never blocks publishing a tagged release. Release jobs accept `mikejhill`
+   (actor ID 3606315) or the release App bot (actor ID 365712306), so App merges
+   still publish. The repair workflow stays owner-only. Release-please acts as the owner's release
    GitHub App (repository variable `RELEASE_APP_CLIENT_ID`, secret
    `RELEASE_APP_PRIVATE_KEY` in the `main` environment), so App-opened release
    PRs start ordinary PR-context CI. The App is required (workflow env

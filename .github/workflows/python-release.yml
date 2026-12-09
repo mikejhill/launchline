@@ -78,31 +78,49 @@ jobs:
         actual=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
         test "$actual" = "$GITHUB_SHA" || { echo 'Release tag does not match reviewed merge.' >&2; exit 1; }
         printf 'version=%s\n' "${TAG#v}" >> "$GITHUB_OUTPUT"
-    # Auto-merge is opt-in: it needs repository auto-merge enabled and RELEASE_AUTO_MERGE=true.
-    # The required "CI passed" check holds the merge until the release PR is green, and the
-    # App's merge passes the actor guards above, so the release jobs still run.
-    - name: Arm auto-merge on the release PR
-      if: vars.RELEASE_AUTO_MERGE == 'true' && steps.release.outputs.prs_created == 'true'
-      env:
-        GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        PRS: ${{ steps.release.outputs.prs }}
-      run: |
-        set -euo pipefail
-        for number in $(jq -r '.[].number' <<<"$PRS"); do
-          [[ "$number" =~ ^[0-9]+$ ]] || { echo "::error::Unexpected release PR number" >&2; exit 1; }
-          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number")
-          author=$(jq -r .user.login <<<"$pr")
-          branch=$(jq -r .head.ref <<<"$pr")
-          head=$(jq -r .head.sha <<<"$pr")
-          [ "$author" = 'mikejhill-release[bot]' ] || { echo "::error::Release PR #$number is not from the release App" >&2; exit 1; }
-          [[ "$branch" == release-please--branches--main* ]] || { echo "::error::Release PR #$number is not a release-please branch" >&2; exit 1; }
-          gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$head"
-        done
     name: Version and changelog
     permissions:
       contents: write
       pull-requests: write
       issues: write
+  auto-merge:
+    name: Arm release PR auto-merge
+    # Separate from release-please so a failure here never blocks publishing a tagged
+    # release. It reconciles every open release PR on each run, so a rerun re-arms a
+    # PR that release-please left unchanged. Opt-in: needs repository auto-merge and
+    # RELEASE_AUTO_MERGE=true. The required "CI passed" check holds each merge until CI
+    # is green, and the App's merge passes the actor guards, so publishing still runs.
+    needs: release-please
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') && vars.RELEASE_AUTO_MERGE == 'true' # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: main
+    permissions: {}
+    steps:
+    - id: app-token
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+        private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        permission-contents: write
+        permission-pull-requests: write
+    - name: Arm auto-merge on open release PRs
+      env:
+        GH_TOKEN: ${{ steps.app-token.outputs.token }}
+      run: |
+        set -euo pipefail
+        prs=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" --jq '.[]
+          | select(.user.login == "mikejhill-release[bot]")
+          | select(.head.repo.full_name == env.GITHUB_REPOSITORY)
+          | select(.head.ref | startswith("release-please--branches--main"))
+          | select(any(.labels[]; .name == "autorelease: pending"))
+          | "\(.number) \(.head.sha)"')
+        [ -n "$prs" ] || { echo 'No open release PR to arm.'; exit 0; }
+        while read -r number head; do
+          [[ "$number" =~ ^[0-9]+$ && "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Unexpected release PR data" >&2; exit 1; }
+          gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$head"
+          echo "Armed auto-merge on release PR #$number at $head"
+        done <<<"$prs"
   ci:
     name: Python (${{ matrix.os }}, ${{ matrix.python }})
     runs-on: ${{ matrix.os }}

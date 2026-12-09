@@ -34,7 +34,15 @@ mismatches, then emits the source SHA and package hashes.
 Owner pushes to main and a manual `Release` workflow refresh use the same pinned
 release-please action as VerdiClip. There is no force-patch publication switch.
 Release PRs use `chore: release X.Y.Z` titles and need normal review and CI.
-No workflow approves or merges them automatically.
+No workflow approves them.
+
+By default the owner merges release PRs by hand. Auto-merge is opt-in: with the
+repository's auto-merge setting on and repository variable `RELEASE_AUTO_MERGE`
+set to `true`, the separate `auto-merge` job uses the release App to arm squash
+auto-merge on every open, App-authored release-please PR, pinned to its head
+commit. Each run re-arms any PR that is still open. The required `CI passed`
+check holds the merge until CI is green. The job never blocks publication of a
+release that is already tagged.
 
 ## CI for bot-created PRs
 
@@ -54,8 +62,10 @@ authorize automation to approve reviews or bypass rules.
 
 ## Build and publish boundaries
 
-Both original actor and rerun initiator must be `mikejhill`, and publication runs
-only from main. The created tag must resolve to that exact merge. Read-only
+The original actor must be `mikejhill` (actor ID 3606315) or the release App bot
+(actor ID 365712306, so its auto-merges still publish). The rerun initiator must be
+one of those two. Publication runs only from main. The repair workflow stays
+owner-only. The created tag must resolve to that exact merge. Read-only
 matrix/build jobs check out its SHA with credential persistence disabled.
 Publisher jobs consume the same immutable artifact ID, and never check out or
 execute repository code. Third-party actions remain pinned to full SHAs.

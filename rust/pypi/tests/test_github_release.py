@@ -268,10 +268,21 @@ def test_release_workflows_require_review_and_preserve_publisher_isolation() -> 
     planner = normal["jobs"]["release-please"]
     assert "pull-requests" in planner["permissions"]
     assert not any("checkout@" in step.get("uses", "") for step in planner["steps"])
-    assert not any("/reviews" in step.get("run", "") for step in planner["steps"])
-    merging = [s for s in planner["steps"] if "gh pr merge" in s.get("run", "")]
-    assert [s["name"] for s in merging] == ["Arm auto-merge on the release PR"]
-    assert "--admin" not in merging[0]["run"]
+    assert not any(
+        "/reviews" in step.get("run", "") or "gh pr merge" in step.get("run", "")
+        for step in planner["steps"]
+    )
+    arming = normal["jobs"]["auto-merge"]
+    assert arming["needs"] == "release-please"
+    assert arming["if"].endswith("&& vars.RELEASE_AUTO_MERGE == 'true'")
+    assert arming["permissions"] == {}
+    assert '.user.login == "mikejhill-release[bot]"' in arming["steps"][-1]["run"]
+    assert "--admin" not in arming["steps"][-1]["run"]
+    assert not any(
+        "auto-merge"
+        in ([j["needs"]] if isinstance(j.get("needs"), str) else j.get("needs", []))
+        for j in normal["jobs"].values()
+    ), "Publishing must not wait on auto-merge"
     assert set(repair["jobs"]) == {"github-release"}
     assert set(normal["jobs"]["github-release"]["needs"]) == {
         "target",

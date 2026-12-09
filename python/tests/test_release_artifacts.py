@@ -232,6 +232,31 @@ class TestRegistryRetry:
                     )
 
 
+def check_auto_merge_job(workflow: dict, content: str) -> None:
+    """Arming is a separate opt-in job that never gates publication."""
+    planner_runs = " ".join(
+        s.get("run", "") for s in workflow["jobs"]["release-please"]["steps"]
+    )
+    assert "gh pr merge" not in planner_runs
+    job = workflow["jobs"]["auto-merge"]
+    assert job["needs"] == "release-please"
+    assert job["if"].endswith("&& vars.RELEASE_AUTO_MERGE == 'true'")
+    assert job["environment"] == "main"
+    assert job["permissions"] == {}
+    assert not any("checkout@" in s.get("uses", "") for s in job["steps"])
+    arm = job["steps"][-1]
+    assert arm["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
+    assert '.user.login == "mikejhill-release[bot]"' in arm["run"]
+    assert '.name == "autorelease: pending"' in arm["run"]
+    assert "--auto --squash --match-head-commit" in arm["run"]
+    assert content.count("gh pr merge") == 1, "Only the release App arms merges"
+    assert "--admin" not in content
+    for name, other in workflow["jobs"].items():
+        needs = other.get("needs", [])
+        needs = [needs] if isinstance(needs, str) else needs
+        assert "auto-merge" not in needs, f"{name} must not wait on auto-merge"
+
+
 class TestReleaseArchitecture:
     """Keep release PR, source validation and publishing boundaries in the real YAML."""
 
@@ -263,21 +288,11 @@ class TestReleaseArchitecture:
             "45996ed1f6d02564a971a2fa1b5860e934307cf7"
         )
         assert action["with"]["token"] == "${{ steps.app-token.outputs.token }}"
-        assert len(job["steps"]) == 5
+        assert len(job["steps"]) == 4
         assert "actions" not in job["permissions"]
         assert workflow["permissions"] == {"contents": "read"}
         assert "force-patch" not in content
-        arm = job["steps"][4]
-        assert arm["name"] == "Arm auto-merge on the release PR"
-        assert arm["if"] == (
-            "vars.RELEASE_AUTO_MERGE == 'true'"
-            " && steps.release.outputs.prs_created == 'true'"
-        )
-        assert arm["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
-        assert "--auto --squash --match-head-commit" in arm["run"]
-        assert "[ \"$author\" = 'mikejhill-release[bot]' ]" in arm["run"]
-        assert content.count("gh pr merge") == 1, "Only the release App arms merges"
-        assert "--admin" not in content
+        check_auto_merge_job(workflow, content)
         assert "gh pr review" not in content
         assert "/approve" not in content
         assert "gh workflow run" not in content
