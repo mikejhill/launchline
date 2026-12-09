@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
@@ -100,6 +101,14 @@ class TerminalSession:
     def exited(self) -> int:
         """Wait for process completion and return its actual exit status."""
         deadline = time.monotonic() + 25
+        if sys.platform != "win32":
+            # pexpect reaps the child inside read_nonblocking on the reader thread.
+            # A concurrent isalive() here races that waitpid and fails with ECHILD,
+            # so let the reader reach EOF before checking the process.
+            while self._reader.is_alive():
+                with contextlib.suppress(queue.Empty):
+                    self.output += self._messages.get(timeout=0.01)
+                assert time.monotonic() < deadline, self.output
         while self._process.isalive():
             try:
                 self.output += self._messages.get(timeout=0.01)

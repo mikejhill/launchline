@@ -265,6 +265,9 @@ class TestReleaseCheckParity:
         expected["steps"][0]["with"]["ref"] = "${{ github.sha }}"
         expected["steps"][1]["env"]["EXPECTED_SHA"] = "${{ github.sha }}"
         expected["steps"][1]["env"]["EXPECTED_WORKFLOW_SHA"] = "${{ github.sha }}"
+        # The release matrix runs only for a created release.
+        expected["needs"] = "release-please"
+        expected["if"] = "needs.release-please.outputs.release_created == 'true'"
         assert release["jobs"]["ci"] == expected, (
             "Release must retain the complete exact-head test matrix"
         )
