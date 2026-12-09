@@ -109,6 +109,9 @@ jobs:
     needs:
     - release-please
   ci:
+    # Run the full release matrix only when release-please created a release.
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
