@@ -232,42 +232,46 @@ class TestRegistryRetry:
                     )
 
 
-def check_auto_merge_job(workflow: dict, content: str) -> None:
-    """Arming is a separate opt-in job that never gates publication."""
-    planner_runs = " ".join(
-        s.get("run", "") for s in workflow["jobs"]["release-please"]["steps"]
-    )
-    assert "gh pr merge" not in planner_runs
-    job = workflow["jobs"]["auto-merge"]
-    assert job["needs"] == "release-please"
-    assert job["if"].endswith("&& vars.RELEASE_AUTO_MERGE == 'true'")
-    assert job["environment"] == "main"
-    assert job["permissions"] == {}
-    assert not any("checkout@" in s.get("uses", "") for s in job["steps"])
-    arm = job["steps"][-1]
-    assert arm["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
-    assert '.user.login == "mikejhill-release[bot]"' in arm["run"]
-    assert '.name == "autorelease: pending"' in arm["run"]
-    assert arm["env"]["RELEASE_BRANCH"] == (
-        "release-please--branches--main--components--launchline"
-    )
-    assert "select(.head.ref == env.RELEASE_BRANCH)" in arm["run"]
-    assert "head=$GITHUB_REPOSITORY_OWNER:$RELEASE_BRANCH" in arm["run"]
-    assert arm["run"].index(".allow_auto_merge") < arm["run"].index("gh pr merge")
-    assert "allow=$(gh api" in arm["run"], "A failed settings read must fail the job"
-    assert arm["env"]["OTHER_RELEASE_BRANCH"].endswith("--components--rust")
-    assert "select(.auto_merge != null)" in arm["run"]
-    assert job["concurrency"] == {
+def check_auto_merge_workflow(root: Path, release_content: str) -> None:
+    """Arming lives in its own workflow, so it never changes a release run's result."""
+    assert "gh pr merge" not in release_content
+    text = (root / ".github/workflows/release-auto-merge.yml").read_text()
+    workflow = yaml.safe_load(text)
+    trigger = workflow["on"]["workflow_run"]
+    assert trigger["workflows"] == ["Python release", "Rust release"]
+    assert trigger["types"] == ["completed"]
+    assert trigger["branches"] == ["main"]
+    assert workflow["permissions"] == {}
+    assert workflow["concurrency"] == {
         "group": "release-auto-merge",
         "cancel-in-progress": False,
     }
-    assert "--auto --squash --match-head-commit" in arm["run"]
-    assert content.count("gh pr merge") == 1, "Only the release App arms merges"
-    assert "--admin" not in content
-    for name, other in workflow["jobs"].items():
-        needs = other.get("needs", [])
-        needs = [needs] if isinstance(needs, str) else needs
-        assert "auto-merge" not in needs, f"{name} must not wait on auto-merge"
+    job = workflow["jobs"]["arm"]
+    for required in (
+        "vars.RELEASE_AUTO_MERGE == 'true'",
+        "github.event.workflow_run.conclusion == 'success'",
+        "github.event.workflow_run.event == 'push'",
+        "github.event.workflow_run.actor.id == 3606315",
+        "github.event.workflow_run.actor.id == 365712306",
+    ):
+        assert required in job["if"], required
+    assert job["environment"] == "main"
+    assert job["permissions"] == {"actions": "read"}
+    assert not any("checkout@" in s.get("uses", "") for s in job["steps"])
+    run = job["steps"][-1]["run"]
+    order = [
+        "allow=$(gh api",
+        'if [ "$main" != "$RUN_SHA" ]',
+        'if [ "$runs" != 2 ]',
+        "select(.auto_merge != null)",
+        "gh pr merge",
+    ]
+    assert [run.index(x) for x in order] == sorted(run.index(x) for x in order)
+    assert '.user.login == "mikejhill-release[bot]"' in run
+    assert '.name == "autorelease: pending"' in run
+    assert "--auto --squash --match-head-commit" in run
+    assert text.count("gh pr merge") == 1
+    assert "--admin" not in text
 
 
 class TestReleaseArchitecture:
@@ -305,7 +309,7 @@ class TestReleaseArchitecture:
         assert "actions" not in job["permissions"]
         assert workflow["permissions"] == {"contents": "read"}
         assert "force-patch" not in content
-        check_auto_merge_job(workflow, content)
+        check_auto_merge_workflow(root.parent, content)
         assert "gh pr review" not in content
         assert "/approve" not in content
         assert "gh workflow run" not in content

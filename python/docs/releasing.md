@@ -36,22 +36,29 @@ release-please action as VerdiClip. There is no force-patch publication switch.
 Release PRs use `chore: release X.Y.Z` titles and need normal review and CI.
 No workflow approves them.
 
-By default the owner merges release PRs by hand. Auto-merge is opt-in: with the
-repository's auto-merge setting on and repository variable `RELEASE_AUTO_MERGE`
-set to `true`, the separate `auto-merge` job uses the release App to arm squash
-auto-merge on the open, App-authored Python release PR
-(`release-please--branches--main--components--launchline`), pinned to its head
-commit. Each run re-arms that PR while it is open. The job does nothing while the
-repository auto-merge setting is off. Only one component's release PR is armed at
-a time: while the Rust release PR is armed, the Python one waits for the run that
-the Rust merge triggers, so two release merges never race.
+By default the owner merges release PRs by hand. Auto-merge is opt-in. It needs
+the repository's auto-merge setting on and repository variable
+`RELEASE_AUTO_MERGE` set to `true`. The separate `Release auto-merge` workflow
+then runs after each successful Python or Rust release run for a push to main.
+It arms squash auto-merge on one open, App-authored release PR (branch
+`release-please--branches--main--components--launchline` or `--rust`, labelled
+`autorelease: pending`), but only when all of these hold:
+
+- Both release runs for that commit have succeeded.
+- That commit is still `main`.
+- No release PR is armed already.
+
+It arms one component at a time. The other is armed after the push that the
+first merge creates, so two release merges never race a planner.
+`--match-head-commit` checks the head when it arms. A later release-please push
+keeps the request, and that newer head merges once it passes the required
+`CI passed` check. Arming runs outside the release workflows, so an arming
+failure never changes a release run's result.
 
 To return to manual merges, set `RELEASE_AUTO_MERGE` to anything but `true` (or
-turn the repository setting off), then cancel requests already stored on open
-release PRs with `gh pr merge <number> --disable-auto`. Changing the variable
-alone does not cancel an armed PR. The required `CI passed`
-check holds the merge until CI is green. The job never blocks publication of a
-release that is already tagged.
+turn the repository setting off). Then cancel requests already stored on open
+release PRs with `gh pr merge <number> --disable-auto`: changing the variable
+alone does not cancel an armed PR.
 
 ## CI for bot-created PRs
 

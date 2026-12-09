@@ -272,27 +272,9 @@ def test_release_workflows_require_review_and_preserve_publisher_isolation() -> 
         "/reviews" in step.get("run", "") or "gh pr merge" in step.get("run", "")
         for step in planner["steps"]
     )
-    arming = normal["jobs"]["auto-merge"]
-    assert arming["needs"] == "release-please"
-    assert arming["if"].endswith("&& vars.RELEASE_AUTO_MERGE == 'true'")
-    assert arming["permissions"] == {}
-    assert '.user.login == "mikejhill-release[bot]"' in arming["steps"][-1]["run"]
-    assert "--admin" not in arming["steps"][-1]["run"]
-    assert arming["steps"][-1]["env"]["RELEASE_BRANCH"] == (
-        "release-please--branches--main--components--rust"
+    assert "gh pr merge" not in json.dumps(normal), (
+        "Release auto-merge lives in release-auto-merge.yml, outside the release run"
     )
-    assert "select(.head.ref == env.RELEASE_BRANCH)" in arming["steps"][-1]["run"]
-    assert "allow=$(gh api" in arming["steps"][-1]["run"]
-    assert arming["steps"][-1]["env"]["OTHER_RELEASE_BRANCH"].endswith(
-        "--components--launchline"
-    )
-    assert "select(.auto_merge != null)" in arming["steps"][-1]["run"]
-    assert arming["concurrency"]["group"] == "release-auto-merge"
-    assert not any(
-        "auto-merge"
-        in ([j["needs"]] if isinstance(j.get("needs"), str) else j.get("needs", []))
-        for j in normal["jobs"].values()
-    ), "Publishing must not wait on auto-merge"
     assert set(repair["jobs"]) == {"github-release"}
     assert set(normal["jobs"]["github-release"]["needs"]) == {
         "target",
