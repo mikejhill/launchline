@@ -38,26 +38,18 @@ No workflow approves or merges them automatically.
 
 ## CI for bot-created PRs
 
-The release job acts as the owner's release GitHub App when repository variable
+The release job acts as the owner's release GitHub App, from repository variable
 `RELEASE_APP_CLIENT_ID` and secret `RELEASE_APP_PRIVATE_KEY` (in the `main`
-environment, limited to the `main` branch) are set. App-opened release PRs start
-ordinary `pull_request` CI; verify that run on the release PR's head. Everything
-below describes the fallback used while the App is not configured.
+environment, limited to the `main` branch). The App is required (workflow env
+`RELEASE_IDENTITY: app`): if no App token is minted, the release job fails with
+`release App not configured` before release-please runs. There is no
+`GITHUB_TOKEN` or CI-dispatch fallback.
+App-opened release PRs start ordinary `pull_request` CI; verify that run on the
+release PR's head.
 
-`GITHUB_TOKEN` changes do not trigger ordinary `pull_request` workflow runs.
-VerdiClip checks for held runs and dispatches CI as a fallback. LaunchLine uses
-that dispatch path directly, without approving a PR or a held workflow run. The
-release job verifies the returned PR's repository, branch, open state and main
-target, then dispatches `ci.yml` with its head SHA. Every matrix checkout verifies
-that SHA before running the full format/lint/type/test/build/package
-checks. If the branch moves before checkout, the check fails; the next
-release-please update dispatches the new head.
-
-The approved repository Actions PR-creation setting is enabled. Default token
-permissions stay read-only; only release-please receives scoped contents, PR,
-issues and actions permissions. No PAT is needed. That
-setting does not authorize automation to approve reviews or bypass rules. On the fallback,
-verify an actual dispatched release-PR run before relying on automated checks.
+Default token permissions stay read-only; only release-please receives scoped
+contents, PR, and issues permissions. No PAT is needed. The App does not
+authorize automation to approve reviews or bypass rules.
 
 ## Build and publish boundaries
 
