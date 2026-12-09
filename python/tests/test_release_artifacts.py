@@ -242,11 +242,12 @@ def check_auto_merge_workflow(root: Path, release_content: str) -> None:
     assert trigger["types"] == ["completed"]
     assert trigger["branches"] == ["main"]
     assert workflow["permissions"] == {}
-    assert workflow["concurrency"] == {
+    assert "concurrency" not in workflow, "Only eligible jobs may queue"
+    job = workflow["jobs"]["arm"]
+    assert job["concurrency"] == {
         "group": "release-auto-merge",
         "cancel-in-progress": False,
     }
-    job = workflow["jobs"]["arm"]
     for required in (
         "vars.RELEASE_AUTO_MERGE == 'true'",
         "github.event.workflow_run.conclusion == 'success'",
@@ -259,16 +260,19 @@ def check_auto_merge_workflow(root: Path, release_content: str) -> None:
     assert job["permissions"] == {"actions": "read"}
     assert not any("checkout@" in s.get("uses", "") for s in job["steps"])
     run = job["steps"][-1]["run"]
+    assert "RUN_SHA" not in run, "Decide from current main, not the event"
     order = [
         "allow=$(gh api",
-        'if [ "$main" != "$RUN_SHA" ]',
         'if [ "$runs" != 2 ]',
-        "select(.auto_merge != null)",
+        "head=$GITHUB_REPOSITORY_OWNER:release-please--branches--main--components--",
+        "select(.armed)",
+        '!= "$main" ]',
         "gh pr merge",
     ]
     assert [run.index(x) for x in order] == sorted(run.index(x) for x in order)
     assert '.user.login == "mikejhill-release[bot]"' in run
     assert '.name == "autorelease: pending"' in run
+    assert "per_page=100" not in run.split("for component in")[1]
     assert "--auto --squash --match-head-commit" in run
     assert text.count("gh pr merge") == 1
     assert "--admin" not in text

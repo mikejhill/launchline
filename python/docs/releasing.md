@@ -40,13 +40,16 @@ By default the owner merges release PRs by hand. Auto-merge is opt-in. It needs
 the repository's auto-merge setting on and repository variable
 `RELEASE_AUTO_MERGE` set to `true`. The separate `Release auto-merge` workflow
 then runs after each successful Python or Rust release run for a push to main.
-It arms squash auto-merge on one open, App-authored release PR (branch
-`release-please--branches--main--components--launchline` or `--rust`, labelled
-`autorelease: pending`), but only when all of these hold:
+It works from the current `main` commit, not the event that started it, so a
+queued run that replaced another still decides correctly. It arms squash
+auto-merge on one open, App-authored release PR (branch
+`release-please--branches--main--components--launchline` or `--rust`, looked
+up by exact head and labelled `autorelease: pending`), but only when all of
+these hold:
 
-- Both release runs for that commit have succeeded.
-- That commit is still `main`.
+- Both release runs for current `main` have succeeded.
 - No release PR is armed already.
+- `main` has not moved by the time it arms.
 
 It arms one component at a time. The other is armed after the push that the
 first merge creates, so two release merges never race a planner.
