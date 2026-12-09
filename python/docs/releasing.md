@@ -59,6 +59,13 @@ keeps the request, and that newer head merges once it passes the required
 `CI passed` check. Arming runs outside the release workflows, so an arming
 failure never changes a release run's result.
 
+Known limit: the gates apply when a PR is armed, not when GitHub merges it. If
+another push lands on `main` after arming and its planner is still running at
+the moment the release PR merges, that planner can tag the release at the wrong
+commit. The exact-source check then refuses to publish it. A manual merge during
+a planner run has the same race. If it happens, publish the release by hand from
+its tag.
+
 To return to manual merges, set `RELEASE_AUTO_MERGE` to anything but `true` (or
 turn the repository setting off). Then cancel requests already stored on open
 release PRs with `gh pr merge <number> --disable-auto`: changing the variable
