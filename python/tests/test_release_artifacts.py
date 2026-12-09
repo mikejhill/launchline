@@ -263,7 +263,8 @@ def check_auto_merge_workflow(root: Path, release_content: str) -> None:
     assert "RUN_SHA" not in run, "Decide from current main, not the event"
     order = [
         "allow=$(gh api",
-        'if [ "$runs" != 2 ]',
+        "Both release runs for $main have not succeeded yet",
+        "/attempts/$attempt/jobs",
         "head=$GITHUB_REPOSITORY_OWNER:release-please--branches--main--components--",
         "select(.armed)",
         '!= "$main" ]',
@@ -273,6 +274,11 @@ def check_auto_merge_workflow(root: Path, release_content: str) -> None:
     assert '.user.login == "mikejhill-release[bot]"' in run
     assert '.name == "autorelease: pending"' in run
     assert "per_page=100" not in run.split("for component in")[1]
+    assert "select(.draft | not)" in run
+    for name in ("python-release.yml", "rust-release.yml"):
+        release = yaml.safe_load((root / ".github/workflows" / name).read_text())
+        planner = release["jobs"]["release-please"]["name"]
+        assert f"planner='{planner}'" in run, f"{name} planner renamed"
     assert "--auto --squash --match-head-commit" in run
     assert text.count("gh pr merge") == 1
     assert "--admin" not in text

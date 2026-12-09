@@ -44,10 +44,11 @@ It works from the current `main` commit, not the event that started it, so a
 queued run that replaced another still decides correctly. It arms squash
 auto-merge on one open, App-authored release PR (branch
 `release-please--branches--main--components--launchline` or `--rust`, looked
-up by exact head and labelled `autorelease: pending`), but only when all of
+up by exact head, labelled `autorelease: pending` and not a draft), but only when all of
 these hold:
 
-- Both release runs for current `main` have succeeded.
+- Both release runs for current `main` have succeeded, including their planner
+  jobs.
 - No release PR is armed already.
 - `main` has not moved by the time it arms.
 

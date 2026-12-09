@@ -61,11 +61,26 @@ jobs:
         # source check then refuses to publish. The completion of the last run decides.
         runs=$(GH_TOKEN="$RUNS_TOKEN" gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$main&event=push&branch=main&per_page=100" --jq '[.workflow_runs[]
           | select(.path == ".github/workflows/python-release.yml" or .path == ".github/workflows/rust-release.yml")]
-          | group_by(.path) | map(max_by(.run_attempt)) | map(select(.status == "completed" and .conclusion == "success")) | length')
-        if [ "$runs" != 2 ]; then
+          | group_by(.path) | map(max_by(.run_attempt))
+          | map(select(.status == "completed" and .conclusion == "success"))
+          | .[] | "\(.id) \(.run_attempt) \(.path)"')
+        if [ "$(grep -c . <<<"$runs" || true)" != 2 ]; then
           echo "Both release runs for $main have not succeeded yet; the last completion decides."
           exit 0
         fi
+        # A green run can still have skipped its planner (for example, a rerun by
+        # someone the actor guard rejects), so check the planner job itself.
+        while read -r id attempt path; do
+          case "$path" in
+            .github/workflows/python-release.yml) planner='Version and changelog' ;;
+            .github/workflows/rust-release.yml) planner='Review version and changelog' ;;
+          esac
+          result=$(GH_TOKEN="$RUNS_TOKEN" PLANNER="$planner" gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/attempts/$attempt/jobs?per_page=100" --jq '[.jobs[] | select(.name == env.PLANNER) | .conclusion] | join(",")')
+          if [ "$result" != success ]; then
+            echo "The $planner job for $main did not succeed ($result); leaving release PRs alone."
+            exit 0
+          fi
+        done <<<"$runs"
         # Look up each release branch by exact head, so no page limit can hide one.
         pending='[]'
         for component in launchline rust; do
@@ -73,6 +88,7 @@ jobs:
             | select(.user.login == "mikejhill-release[bot]")
             | select(.head.repo.full_name == env.GITHUB_REPOSITORY)
             | select(any(.labels[]; .name == "autorelease: pending"))
+            | select(.draft | not)
             | {number, sha: .head.sha, armed: (.auto_merge != null)}]')
           pending=$(jq -c --argjson f "$found" '. + $f' <<<"$pending")
         done
