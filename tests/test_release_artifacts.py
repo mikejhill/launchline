@@ -231,37 +231,43 @@ class TestRegistryRetry:
 class TestReleaseArchitecture:
     """Keep release PR, source validation and publishing boundaries in the real YAML."""
 
-    def test_release_pr_and_dispatch_keep_protections_and_current_version(self) -> None:
-        """Bootstrap shipped 0.4.1 and dispatch complete CI without auto-approval."""
+    def test_release_pr_keeps_protections_and_current_version(self) -> None:
+        """Bootstrap shipped 0.4.1; the release App is required; nothing approves."""
         root = Path(__file__).resolve().parents[1]
         content = (root / ".github/workflows/release.yml").read_text()
         workflow = yaml.safe_load(content)
         job = workflow["jobs"]["release-please"]
         app_token = job["steps"][0]
         assert app_token["id"] == "app-token"
-        assert app_token["if"] == "vars.RELEASE_APP_CLIENT_ID != ''"
+        assert app_token["if"] == "env.RELEASE_IDENTITY == 'app'"
         assert app_token["uses"] == (
             "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc"
         )
         assert "owner" not in app_token["with"]
         assert "repositories" not in app_token["with"]
         assert job["environment"] == "main"
-        action = job["steps"][1]
+        assert workflow["env"]["RELEASE_IDENTITY"] == "app"
+        require_app = job["steps"][1]
+        assert require_app["name"] == "Require the release identity"
+        assert "if" not in require_app
+        assert require_app["env"]["APP_TOKEN"] == "${{ steps.app-token.outputs.token }}"
+        assert 'case "$RELEASE_IDENTITY" in' in require_app["run"]
+        assert "::error::release App not configured" in require_app["run"]
+        action = job["steps"][2]
         assert (
             action["uses"] == "googleapis/release-please-action@"
             "45996ed1f6d02564a971a2fa1b5860e934307cf7"
         )
-        assert action["with"]["token"] == (
-            "${{ steps.app-token.outputs.token || github.token }}"
-        )
-        assert job["steps"][3]["if"].endswith("steps.app-token.outputs.token == ''")
+        assert action["with"]["token"] == "${{ steps.app-token.outputs.token }}"
+        assert len(job["steps"]) == 4
+        assert "actions" not in job["permissions"]
         assert workflow["permissions"] == {"contents": "read"}
         assert "force-patch" not in content
         assert "gh pr merge" not in content
         assert "gh pr review" not in content
         assert "/approve" not in content
-        assert "--field expected-sha=" in content
-        assert 'test "$actual" = "$GITHUB_SHA"' in job["steps"][2]["run"]
+        assert "gh workflow run" not in content
+        assert 'test "$actual" = "$GITHUB_SHA"' in job["steps"][3]["run"]
         manifest = json.loads((root / ".release-please-manifest.json").read_text())
         assert set(manifest) == {"."}
         assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", manifest["."])
@@ -294,66 +300,45 @@ class TestReleaseArchitecture:
         assert "git rev-parse HEAD" in ci["jobs"]["check"]["steps"][1]["run"]
 
 
-class TestReleaseDispatch:
-    """Run actual dispatch guards with real jq and intercepted GitHub requests."""
+class TestReleaseIdentity:
+    """Run the real release identity gate before release-please gets a token."""
 
     @pytest.mark.parametrize(
-        "scenario", ["valid", "fork", "base", "closed", "branch", "unexpected-prefix"]
+        ("identity", "app_token", "passes"),
+        [("app", "fixture-token", True), ("app", "", False), ("other", "x", False)],
     )
-    def test_only_expected_open_release_pr_dispatches_ci(
-        self, tmp_path: Path, scenario: str
+    def test_missing_release_app_fails_the_job(
+        self, identity: str, app_token: str, passes: bool
     ) -> None:
-        """Reject wrong repository, target or branch before dispatching CI."""
+        """A missing App token stops the job with an explicit error."""
         root = Path(__file__).resolve().parents[1]
         workflow = yaml.safe_load((root / ".github/workflows/release.yml").read_text())
-        body = workflow["jobs"]["release-please"]["steps"][3]["run"]
-        branch = "release-please--branches--main--components--launchline"
-        if scenario == "unexpected-prefix":
-            branch = "feature/unrelated"
-        pr = {
-            "headRefName": "different" if scenario == "branch" else branch,
-            "headRefOid": "b" * 40,
-            "headRepositoryOwner": {
-                "login": "foreign" if scenario == "fork" else "fixture"
-            },
-            "baseRefName": "other" if scenario == "base" else "main",
-            "state": "CLOSED" if scenario == "closed" else "OPEN",
-        }
-        fake = r"""
-set -euo pipefail
-gh() {
-  case "$*" in
-    "pr view"*) printf '%s' "$FIXTURE_PR" ;;
-    "workflow run"*) printf '%s\n' "$*" > "$FIXTURE_LOG" ;;
-    *) return 99 ;;
-  esac
-}
-"""
+        step = workflow["jobs"]["release-please"]["steps"][1]
         bash = (
             str(Path(os.environ["PROGRAMFILES"]) / "Git/bin/bash.exe")
             if sys.platform == "win32"
             else shutil.which("bash")
         )
         assert bash is not None
-        log = tmp_path / "dispatch"
         result = subprocess.run(
-            [bash, "-c", fake + body],
-            cwd=tmp_path,
+            [bash, "-c", step["run"]],
             env={
                 **os.environ,
-                "GITHUB_REPOSITORY": "fixture/launchline",
-                "PR_JSON": json.dumps({"headBranchName": branch, "number": 17}),
-                "FIXTURE_PR": json.dumps(pr),
-                "FIXTURE_LOG": str(log).replace("\\", "/"),
+                "RELEASE_IDENTITY": identity,
+                "APP_TOKEN": app_token,
+                "PAT": "",
             },
             capture_output=True,
             text=True,
             check=False,
         )
-        assert (result.returncode == 0) == (scenario == "valid"), result.stderr
-        assert log.exists() == (scenario == "valid")
-        if scenario == "valid":
-            assert "expected-sha=" + "b" * 40 in log.read_text()
+        assert (result.returncode == 0) == passes, result.stdout
+        if identity == "app" and not passes:
+            assert "::error::release App not configured" in result.stdout
+
+
+class TestReleaseDispatch:
+    """Run the manual CI dispatch guard with intercepted git output."""
 
     @pytest.mark.parametrize("actual", ["b" * 40, "c" * 40])
     def test_dispatched_ci_refuses_a_moved_branch(
