@@ -16,8 +16,9 @@ are Cargo source distributions, not standalone native binaries.
    creates its immutable tag and a draft GitHub Release. The workflow never
    approves PR reviews. By default the owner merges release PRs. With repository
    auto-merge on and variable `RELEASE_AUTO_MERGE=true`, a separate `auto-merge`
-   job arms squash auto-merge on open, App-authored release-please PRs, pinned to
-   their head commit. The required `CI passed` check gates the merge, and the job
+   job arms squash auto-merge on the open, App-authored Rust release PR
+   (`release-please--branches--main--components--rust`), pinned to its head commit.
+   It does nothing while the repository auto-merge setting is off. The required `CI passed` check gates the merge, and the job
    never blocks publishing a tagged release. Release jobs accept `mikejhill`
    (actor ID 3606315) or the release App bot (actor ID 365712306), so App merges
    still publish. The repair workflow stays owner-only. Release-please acts as the owner's release

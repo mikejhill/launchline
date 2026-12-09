@@ -278,6 +278,11 @@ def test_release_workflows_require_review_and_preserve_publisher_isolation() -> 
     assert arming["permissions"] == {}
     assert '.user.login == "mikejhill-release[bot]"' in arming["steps"][-1]["run"]
     assert "--admin" not in arming["steps"][-1]["run"]
+    assert arming["steps"][-1]["env"]["RELEASE_BRANCH"] == (
+        "release-please--branches--main--components--rust"
+    )
+    assert "select(.head.ref == env.RELEASE_BRANCH)" in arming["steps"][-1]["run"]
+    assert ".allow_auto_merge" in arming["steps"][-1]["run"]
     assert not any(
         "auto-merge"
         in ([j["needs"]] if isinstance(j.get("needs"), str) else j.get("needs", []))

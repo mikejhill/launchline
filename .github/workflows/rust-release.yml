@@ -74,7 +74,7 @@ jobs:
   auto-merge:
     name: Arm release PR auto-merge
     # Separate from release-please so a failure here never blocks publishing a tagged
-    # release. It reconciles every open release PR on each run, so a rerun re-arms a
+    # release. It reconciles this component's open release PR on each run, so a rerun re-arms a
     # PR that release-please left unchanged. Opt-in: needs repository auto-merge and
     # RELEASE_AUTO_MERGE=true. The required "CI passed" check holds each merge until CI
     # is green, and the App's merge passes the actor guards, so publishing still runs.
@@ -92,15 +92,23 @@ jobs:
         private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
         permission-contents: write
         permission-pull-requests: write
-    - name: Arm auto-merge on open release PRs
+    - name: Arm auto-merge on this component's release PR
       env:
         GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        RELEASE_BRANCH: release-please--branches--main--components--rust
       run: |
         set -euo pipefail
-        prs=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" --jq '.[]
+        # An --auto merge request merges a mergeable PR at once when repository auto-merge
+        # is off, so turning the setting off must also stop this job.
+        if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .allow_auto_merge)" != true ]; then
+          echo '::warning::Repository auto-merge is off (or not visible to the App); leaving release PRs for a manual merge.'
+          exit 0
+        fi
+        # Only this component's branch: the other workflow runs on the same push and owns its PR.
+        prs=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:$RELEASE_BRANCH" --jq '.[]
           | select(.user.login == "mikejhill-release[bot]")
           | select(.head.repo.full_name == env.GITHUB_REPOSITORY)
-          | select(.head.ref | startswith("release-please--branches--main"))
+          | select(.head.ref == env.RELEASE_BRANCH)
           | select(any(.labels[]; .name == "autorelease: pending"))
           | "\(.number) \(.head.sha)"')
         [ -n "$prs" ] || { echo 'No open release PR to arm.'; exit 0; }

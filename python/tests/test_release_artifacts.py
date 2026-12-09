@@ -248,6 +248,12 @@ def check_auto_merge_job(workflow: dict, content: str) -> None:
     assert arm["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
     assert '.user.login == "mikejhill-release[bot]"' in arm["run"]
     assert '.name == "autorelease: pending"' in arm["run"]
+    assert arm["env"]["RELEASE_BRANCH"] == (
+        "release-please--branches--main--components--launchline"
+    )
+    assert "select(.head.ref == env.RELEASE_BRANCH)" in arm["run"]
+    assert "head=$GITHUB_REPOSITORY_OWNER:$RELEASE_BRANCH" in arm["run"]
+    assert arm["run"].index(".allow_auto_merge") < arm["run"].index("gh pr merge")
     assert "--auto --squash --match-head-commit" in arm["run"]
     assert content.count("gh pr merge") == 1, "Only the release App arms merges"
     assert "--admin" not in content

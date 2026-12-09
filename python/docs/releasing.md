@@ -39,8 +39,10 @@ No workflow approves them.
 By default the owner merges release PRs by hand. Auto-merge is opt-in: with the
 repository's auto-merge setting on and repository variable `RELEASE_AUTO_MERGE`
 set to `true`, the separate `auto-merge` job uses the release App to arm squash
-auto-merge on every open, App-authored release-please PR, pinned to its head
-commit. Each run re-arms any PR that is still open. The required `CI passed`
+auto-merge on the open, App-authored Python release PR
+(`release-please--branches--main--components--launchline`), pinned to its head
+commit. Each run re-arms that PR while it is open. The job does nothing while the
+repository auto-merge setting is off. The required `CI passed`
 check holds the merge until CI is green. The job never blocks publication of a
 release that is already tagged.
 
