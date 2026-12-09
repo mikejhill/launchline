@@ -254,6 +254,13 @@ def check_auto_merge_job(workflow: dict, content: str) -> None:
     assert "select(.head.ref == env.RELEASE_BRANCH)" in arm["run"]
     assert "head=$GITHUB_REPOSITORY_OWNER:$RELEASE_BRANCH" in arm["run"]
     assert arm["run"].index(".allow_auto_merge") < arm["run"].index("gh pr merge")
+    assert "allow=$(gh api" in arm["run"], "A failed settings read must fail the job"
+    assert arm["env"]["OTHER_RELEASE_BRANCH"].endswith("--components--rust")
+    assert "select(.auto_merge != null)" in arm["run"]
+    assert job["concurrency"] == {
+        "group": "release-auto-merge",
+        "cancel-in-progress": False,
+    }
     assert "--auto --squash --match-head-commit" in arm["run"]
     assert content.count("gh pr merge") == 1, "Only the release App arms merges"
     assert "--admin" not in content

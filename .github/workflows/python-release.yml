@@ -96,6 +96,10 @@ jobs:
     timeout-minutes: 5
     environment: main
     permissions: {}
+    # Shared by both release workflows so arming decisions never interleave.
+    concurrency:
+      group: release-auto-merge
+      cancel-in-progress: false
     steps:
     - id: app-token
       uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -108,12 +112,23 @@ jobs:
       env:
         GH_TOKEN: ${{ steps.app-token.outputs.token }}
         RELEASE_BRANCH: release-please--branches--main--components--launchline
+        OTHER_RELEASE_BRANCH: release-please--branches--main--components--rust
       run: |
         set -euo pipefail
         # An --auto merge request merges a mergeable PR at once when repository auto-merge
         # is off, so turning the setting off must also stop this job.
-        if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .allow_auto_merge)" != true ]; then
+        allow=$(gh api "repos/$GITHUB_REPOSITORY" --jq .allow_auto_merge)
+        if [ "$allow" != true ]; then
           echo '::warning::Repository auto-merge is off (or not visible to the App); leaving release PRs for a manual merge.'
+          exit 0
+        fi
+        # Arm one component at a time. If both release PRs merged close together, a
+        # planner could tag the other component at a later commit than its run, and
+        # the source check would then refuse to publish it. The other PR is armed by
+        # the run that its own merge triggers.
+        other=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:$OTHER_RELEASE_BRANCH" --jq '[.[] | select(.auto_merge != null)] | length')
+        if [ "$other" != 0 ]; then
+          echo "The other component's release PR is armed; this one waits for its merge."
           exit 0
         fi
         # Only this component's branch: the other workflow runs on the same push and owns its PR.

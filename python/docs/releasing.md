@@ -42,7 +42,14 @@ set to `true`, the separate `auto-merge` job uses the release App to arm squash
 auto-merge on the open, App-authored Python release PR
 (`release-please--branches--main--components--launchline`), pinned to its head
 commit. Each run re-arms that PR while it is open. The job does nothing while the
-repository auto-merge setting is off. The required `CI passed`
+repository auto-merge setting is off. Only one component's release PR is armed at
+a time: while the Rust release PR is armed, the Python one waits for the run that
+the Rust merge triggers, so two release merges never race.
+
+To return to manual merges, set `RELEASE_AUTO_MERGE` to anything but `true` (or
+turn the repository setting off), then cancel requests already stored on open
+release PRs with `gh pr merge <number> --disable-auto`. Changing the variable
+alone does not cancel an armed PR. The required `CI passed`
 check holds the merge until CI is green. The job never blocks publication of a
 release that is already tagged.
 

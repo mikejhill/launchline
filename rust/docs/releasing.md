@@ -18,7 +18,11 @@ are Cargo source distributions, not standalone native binaries.
    auto-merge on and variable `RELEASE_AUTO_MERGE=true`, a separate `auto-merge`
    job arms squash auto-merge on the open, App-authored Rust release PR
    (`release-please--branches--main--components--rust`), pinned to its head commit.
-   It does nothing while the repository auto-merge setting is off. The required `CI passed` check gates the merge, and the job
+   It does nothing while the repository auto-merge setting is off, and it waits
+   while the Python release PR is armed so the two release merges never race. To
+   return to manual merges, unset `RELEASE_AUTO_MERGE` and run
+   `gh pr merge <number> --disable-auto` on each armed release PR; changing the
+   variable alone does not cancel an armed PR. The required `CI passed` check gates the merge, and the job
    never blocks publishing a tagged release. Release jobs accept `mikejhill`
    (actor ID 3606315) or the release App bot (actor ID 365712306), so App merges
    still publish. The repair workflow stays owner-only. Release-please acts as the owner's release
