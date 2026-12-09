@@ -1,0 +1,84 @@
+{
+  "runtime": "Rust",
+  "exit_status": 0,
+  "source_commit": "d08d70462dcb0073e93dbd55c61b72b902ef57dd",
+  "comparison_baseline": "a7ff57b6462aea7374c7aa0e88ef3d29cf0a0594",
+  "navigation_baseline": "a7265ca26c6e71f7acae5092591127dd2a973f41",
+  "command": [
+    "C:\\Users\\Mike\\Projects\\_meta\\scratch\\codex\\2026-10-29\\task\\launchline-rust\\target\\debug\\launchline.exe",
+    "--config",
+    "examples/menu-demo.toml"
+  ],
+  "executable_sha256": "20856bb601a4a97dde5e500ddd13b5b5f9af77e9c207771cbff427f30dc4ef96",
+  "terminal": "Windows ConPTY via pywinpty",
+  "dimensions": [
+    80,
+    22
+  ],
+  "fixture": "Disposable home/projects/my-app with committed example config/provider copied unchanged",
+  "input": [
+    "type p",
+    "type o",
+    "type w",
+    "Backspace x3",
+    "Down x3",
+    "7 (Development submenu)",
+    "0 (Back from static submenu)",
+    "8 (Projects provider)",
+    "Ctrl+R (Refresh provider)",
+    "0 (Back from provider submenu)",
+    "0 (Exit at root)"
+  ],
+  "capture_python": "3.12.13 (main, Mar 20 2026, 00:36:00) [MSC v.1944 64 bit (AMD64)]",
+  "dependencies": {
+    "pywinpty": "3.1.0",
+    "pyte": "0.8.2",
+    "Pillow": "13.0.0"
+  },
+  "rendering": "Original generate_screenshots.py CGA palette, Cascadia Mono 15px, ANSI foreground/background/reverse/bold and terminal chrome; all terminal content from this runtime",
+  "capture_sources": {
+    "examples/menu-demo.toml": "45a775257ea5aefbe3be4d2dd051ae604a77ab73ac0ad846b25fc6fafa3a91e4",
+    "examples/menu_provider.py": "59cb82cb9147ef1b241caebb9c49f0b1b4ea46bc6914017411f3a5a256260a8f",
+    "tools/capture_menus.py": "43cbbdcace004b9eb210bcc44537a0ebb74182450956e6b335ced0f64779ea38",
+    "tools/terminal_render.py": "f5f3a7932e3d1403b2624148ea398d2266242840f6a1ede57e75cfbe811cea13"
+  },
+  "files": {
+    "cleared.ansi": "3c55ce9e6395ccd579512836f863a059e485af30e3a9eeef990eb1c9a3608088",
+    "cleared.txt": "a3ce0e2ef2d601588e24a63990c72f70b2905436bdbdfa172c5c5e826b1d24b2",
+    "dynamic.ansi": "3582b6235bb285095c0f2446c9d0313f3905dbb4d9a5185611fe7074406ba761",
+    "dynamic.txt": "6c8369d71b1d4bf3296a283b92c634df29b79f2b8fc6064a9fcf8890635376cc",
+    "navigation.ansi": "e158fcfbdb07d9c8734e18b090bb5865a8f86b7dd8ea641bdb64b512f2237c65",
+    "navigation.txt": "5a3d1a8e4e15135342abc4c0af6b8a60b64584f75fb33de102940765c8de3ea3",
+    "nested.ansi": "d24922b8e9b48f10e6949893bda906265566025dfa21e3d4f993e5075dde6d1e",
+    "nested.txt": "da52da14a866ff8f140e75fb557a0ae16a1fae4b94fa41d04ae4ef78a458f53d",
+    "provider-returned.ansi": "c8d540dcf5a20ed4fc73b94d871c7fc9c36fa1a14d78ce3a942aa57b50b294ba",
+    "provider-returned.txt": "5a3d1a8e4e15135342abc4c0af6b8a60b64584f75fb33de102940765c8de3ea3",
+    "refreshed.ansi": "96729c9831d137f080e516c094add5cf781bf7f28ccbd323e5e3a97b75a14dd3",
+    "refreshed.txt": "6c8369d71b1d4bf3296a283b92c634df29b79f2b8fc6064a9fcf8890635376cc",
+    "returned.ansi": "3af08b4fe8756fab4e13692ca7ffd35acb03b5a9e48c4a10f17e35993a86b976",
+    "returned.txt": "5a3d1a8e4e15135342abc4c0af6b8a60b64584f75fb33de102940765c8de3ea3",
+    "root.ansi": "777ed03e61b3f12935c07e42c2597778f88a394de9c9638880e0dd45fc46c5d3",
+    "root.txt": "a3ce0e2ef2d601588e24a63990c72f70b2905436bdbdfa172c5c5e826b1d24b2",
+    "search-p.ansi": "44175a71ea13a7191046ffc9aa0ebbcd8431001b1360222c9ace0f0355b4e369",
+    "search-p.txt": "1baf8a9e95d319b93ce1d7191c4a2a4e9127a4651067a8d0c0e993f4598479ba",
+    "search-po.ansi": "cea54d1652b685593c276f3672eb9e8fda95d5d4e0984c46dc929ebb70486307",
+    "search-po.txt": "ccdc6d85370ae3d5a8d3b2b2137fa28707da0546c730f39c104b5d1d105ccf1b",
+    "search-pow.ansi": "aa3be5e0ed7a2359fbc41532fa01299a31fda97ca615db551e793f5d5578aa42",
+    "search-pow.txt": "e88284b8f674837629969c0dcb976f16f21495ac5b9a63708c71c11320563663"
+  },
+  "assets": {
+    "cleared.png": "d357a66cd635ff6092059b670afcee49bef9af232e44865abdc37767fcda385d",
+    "dynamic.png": "db165ca9ad85aaab7724f5e63c94e5f533cfec71b10a7543dbff815e0170cf69",
+    "launcher.gif": "1cae40cd1ea0f36d3eadb4cfa78ae028efb7eef1e6d6ad8afe854ebac0278099",
+    "menus.gif": "0e11f9058c1848817bd3b3712abfe1a00701421ccdbb98ef3adf507e4170fe96",
+    "navigation.png": "341d9376f199bcc032fc58293301c311e774313ee413fb3e63e677a1677ec7da",
+    "nested.png": "99a6fb21da80b0b18805a84f7820209da33c06ae41f5031409d30fa292f7baab",
+    "provider-returned.png": "341d9376f199bcc032fc58293301c311e774313ee413fb3e63e677a1677ec7da",
+    "refreshed.png": "db165ca9ad85aaab7724f5e63c94e5f533cfec71b10a7543dbff815e0170cf69",
+    "returned.png": "341d9376f199bcc032fc58293301c311e774313ee413fb3e63e677a1677ec7da",
+    "root.png": "d357a66cd635ff6092059b670afcee49bef9af232e44865abdc37767fcda385d",
+    "search-p.png": "7df3ecb8521d2e70a15986d48b03723518bfe58c63e547137701b4a59e1130c3",
+    "search-po.png": "fa6ca6d24f873154f1db507d9a0c92767730cb358b2218eb2fbfc8dcda7a02d9",
+    "search-pow.png": "7fa14e6fc8777dee721018db7ad7a5015b0be68fbe1b755bae12bbc92c1eb91e"
+  }
+}

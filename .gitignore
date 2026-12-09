@@ -256,7 +256,7 @@ __marimo__/
 ### Project-Specific Rules
 
 # hatch-vcs generated version file
-src/launchline/_version.py
+python/src/launchline/_version.py
 
 junit.xml
 release/
