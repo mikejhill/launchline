@@ -41,9 +41,10 @@ No workflow approves or merges them automatically.
 The release job acts as the owner's release GitHub App, from repository variable
 `RELEASE_APP_CLIENT_ID` and secret `RELEASE_APP_PRIVATE_KEY` (in the `main`
 environment, limited to the `main` branch). The App is required (workflow env
-`RELEASE_IDENTITY: app`): if no App token is minted, the release job fails with
-`release App not configured` before release-please runs. There is no
-`GITHUB_TOKEN` or CI-dispatch fallback.
+`RELEASE_IDENTITY: app`), and the release job stops before release-please runs
+without it: the App token step fails when the App credentials are missing or
+invalid, and the identity gate fails with `release App not configured` if no
+token was minted. There is no `GITHUB_TOKEN` or CI-dispatch fallback.
 App-opened release PRs start ordinary `pull_request` CI; verify that run on the
 release PR's head.
 

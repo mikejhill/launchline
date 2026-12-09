@@ -239,7 +239,7 @@ class TestReleaseArchitecture:
         job = workflow["jobs"]["release-please"]
         app_token = job["steps"][0]
         assert app_token["id"] == "app-token"
-        assert app_token["if"] == "vars.RELEASE_APP_CLIENT_ID != ''"
+        assert app_token["if"] == "env.RELEASE_IDENTITY == 'app'"
         assert app_token["uses"] == (
             "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc"
         )
