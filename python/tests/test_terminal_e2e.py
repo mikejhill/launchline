@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
@@ -105,10 +106,8 @@ class TerminalSession:
             # A concurrent isalive() here races that waitpid and fails with ECHILD,
             # so let the reader reach EOF before checking the process.
             while self._reader.is_alive():
-                try:
+                with contextlib.suppress(queue.Empty):
                     self.output += self._messages.get(timeout=0.01)
-                except queue.Empty:
-                    pass
                 assert time.monotonic() < deadline, self.output
         while self._process.isalive():
             try:
