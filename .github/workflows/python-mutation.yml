@@ -8,7 +8,7 @@ name: Python mutation tests
 permissions:
   contents: read
 concurrency:
-  group: mutation-${{ github.ref }}
+  group: mutation-python-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   mutation:
@@ -24,6 +24,8 @@ jobs:
         working-directory: python
     steps:
     - name: Reject non-default manual refs and foreign repositories
+      # The package directory exists only after checkout.
+      working-directory: .
       shell: pwsh
       run: |
         if ($env:GITHUB_REF -cne "refs/heads/$env:DEFAULT_BRANCH") { throw 'Default branch required' }

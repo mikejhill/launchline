@@ -170,9 +170,10 @@ env = { TERM = "xterm-256color" }
 
 ### Nested and dynamic menus
 
-Run the checked-in example from the repository root:
+Run the checked-in example from the `python/` directory of a checkout:
 
 ```sh
+cd python
 launchline --config examples/menu-demo.toml
 ```
 

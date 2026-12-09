@@ -17,7 +17,7 @@ class BenchmarkComparison:
         root = Path(__file__).resolve().parents[1]
         harness = (root / "examples/benchmark.rs").read_text(encoding="utf-8")
         baseline = subprocess.check_output(
-            ["git", "show", "109a68b:src/fuzzy.rs"],
+            ["git", "show", "328672a:rust/src/fuzzy.rs"],  # launchline-rust 109a68b
             cwd=root,
             text=True,
             encoding="utf-8",

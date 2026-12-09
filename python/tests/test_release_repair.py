@@ -30,6 +30,8 @@ class OriginalRelease:
         source = "a" * 40
         if args[0] == "attestation":
             assert args[:2] == ("attestation", "verify")
+            signer = args[args.index("--signer-workflow") + 1]
+            assert signer == "mikejhill/launchline/" + self.workflow()
             assert "--deny-self-hosted-runners" in args
             assert args[args.index("--source-digest") + 1] == source
             if self.scenario == "attestation-error":
@@ -75,11 +77,17 @@ class OriginalRelease:
                 "head_branch": "main",
                 "event": "push",
                 "status": "completed",
-                "path": ".github/workflows/python-ci.yml"
-                if self.scenario == "wrong-workflow"
-                else ".github/workflows/python-release.yml",
+                "path": self.workflow(),
             }
         )
+
+    def workflow(self) -> str:
+        """Return the original run's workflow, before or after the monorepo move."""
+        if self.scenario == "wrong-workflow":
+            return ".github/workflows/python-ci.yml"
+        if self.scenario == "legacy-workflow":
+            return ".github/workflows/release.yml"
+        return ".github/workflows/python-release.yml"
 
     def registry(self, _url: str, *, timeout: int) -> io.BytesIO:
         """Return published hashes for the actual local archives."""
@@ -111,6 +119,7 @@ class TestReleaseRepair:
         "scenario",
         [
             "valid",
+            "legacy-workflow",
             "invalid-tag",
             "not-main",
             "wrong-run",
@@ -144,7 +153,7 @@ class TestReleaseRepair:
             patch.object(helper, "gh", side_effect=service.gh),
             patch("urllib.request.urlopen", side_effect=service.registry),
         ):
-            if scenario == "valid":
+            if scenario in {"valid", "legacy-workflow"}:
                 assert helper.prepare(tmp_path, "0.4.1", "1234") == "a" * 40
                 original = (tmp_path / "release-manifest.json").read_bytes()
                 assert helper.prepare(tmp_path, "0.4.1", "1234") == "a" * 40

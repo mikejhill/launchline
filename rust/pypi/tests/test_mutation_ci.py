@@ -426,6 +426,11 @@ class TestMutationWorkflow:
         job = worker["jobs"]["mutation"]
         assert job["permissions"] == {"contents": "read"}
         assert "Default branch required" in job["steps"][0]["run"]
+        # The guard runs before checkout creates the package directory.
+        assert job["steps"][0]["working-directory"] == "."
+        assert job["defaults"]["run"]["working-directory"] == PACKAGE
+        assert PACKAGE in worker["concurrency"]["group"]
+        assert PACKAGE in publisher["concurrency"]["group"]
         assert publisher["on"]["workflow_run"]["types"] == ["completed"]
         assert publisher["concurrency"]["cancel-in-progress"] is False
         alert = publisher["jobs"]["publish"]
@@ -436,7 +441,9 @@ class TestMutationWorkflow:
         }
         assert "head_branch == github.event.repository.default_branch" in alert["if"]
         assert not any("checkout" in step.get("uses", "") for step in alert["steps"])
-        inline = next(step["run"] for step in alert["steps"] if "run" in step)
+        reconcile = next(step for step in alert["steps"] if "run" in step)
+        assert reconcile["env"]["MUTATION_PACKAGE"] == PACKAGE
+        inline = reconcile["run"]
         code = (
             inline.split("python3 - publish <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0] + "\n"
         )

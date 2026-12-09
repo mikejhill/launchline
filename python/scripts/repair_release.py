@@ -20,6 +20,9 @@ class ReleaseRepair:
     """Recover original bytes without building, retagging or publishing packages."""
 
     REPOSITORY = "mikejhill/launchline"
+    RELEASE_WORKFLOWS = frozenset(
+        {".github/workflows/release.yml", ".github/workflows/python-release.yml"}
+    )
 
     @staticmethod
     def gh(*arguments: str) -> str:
@@ -82,7 +85,8 @@ class ReleaseRepair:
             or run["head_branch"] != "main"
             or run["event"] != "push"
             or run["status"] != "completed"
-            or run["path"] != ".github/workflows/python-release.yml"
+            # Releases before the monorepo migration ran from release.yml.
+            or run["path"] not in cls.RELEASE_WORKFLOWS
         ):
             raise ValueError("Original artifact run does not match trusted source")
         jobs = [
@@ -149,7 +153,7 @@ class ReleaseRepair:
                     "--repo",
                     cls.REPOSITORY,
                     "--signer-workflow",
-                    f"{cls.REPOSITORY}/.github/workflows/python-release.yml",
+                    f"{cls.REPOSITORY}/{run['path']}",
                     "--source-digest",
                     source,
                     "--source-ref",
