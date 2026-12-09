@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release-please:
-    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill'
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Holds RELEASE_APP_PRIVATE_KEY; its branch policy releases it only to runs on main.
@@ -179,8 +179,8 @@ jobs:
         retention-days: 7
     name: Build
   github-release:
-    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.pypi.result
-      == 'success'
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') && needs.pypi.result
+      == 'success' # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
     needs:
     - release-please
     - build
@@ -260,8 +260,8 @@ jobs:
         TAG: v${{ needs.release-please.outputs.version }}
     name: Github Release
   pypi:
-    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.attest.result
-      == 'success'
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') && needs.attest.result
+      == 'success' # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
     needs:
     - release-please
     - build
@@ -333,8 +333,8 @@ jobs:
   attest:
     name: Attest tested artifacts
     needs: build
-    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.build.result
-      == 'success'
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') && needs.build.result
+      == 'success' # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

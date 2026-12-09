@@ -1,0 +1,114 @@
+name: Release auto-merge
+'on':
+  # Runs default-branch code only and never checks out or executes PR code. It
+  # acts on App-authored release PRs through the API after a release run finishes.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows:
+    - Python release
+    - Rust release
+    types:
+    - completed
+    branches:
+    - main
+permissions: {}
+jobs:
+  arm:
+    name: Arm release PR auto-merge
+    # A separate workflow, so an arming failure never changes a release run's
+    # conclusion. That conclusion is what release repair checks.
+    if: >-
+      vars.RELEASE_AUTO_MERGE == 'true'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && (github.event.workflow_run.actor.id == 3606315 || github.event.workflow_run.actor.id == 365712306)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: main
+    # One arming decision at a time. Only eligible jobs queue here, and a queued job
+    # may replace another, so each decides from current main, not its event.
+    concurrency:
+      group: release-auto-merge
+      cancel-in-progress: false
+    permissions:
+      actions: read
+    steps:
+    - id: app-token
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+        private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        permission-contents: write
+        permission-pull-requests: write
+    - name: Arm one release PR once both release runs finished on current main
+      env:
+        GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        RUNS_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        # An --auto request merges a mergeable PR at once when repository auto-merge
+        # is off, so turning the setting off must also stop this job.
+        allow=$(gh api "repos/$GITHUB_REPOSITORY" --jq .allow_auto_merge)
+        if [ "$allow" != true ]; then
+          echo '::warning::Repository auto-merge is off (or not visible to the App); leaving release PRs for a manual merge.'
+          exit 0
+        fi
+        main=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+        [[ "$main" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Unexpected main SHA' >&2; exit 1; }
+        # Both planners must have finished on current main. Otherwise a merge could
+        # land while a planner reads main and tags a later commit, which the release
+        # source check then refuses to publish. The completion of the last run decides.
+        runs=$(GH_TOKEN="$RUNS_TOKEN" gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$main&event=push&branch=main&per_page=100" --jq '[.workflow_runs[]
+          | select(.path == ".github/workflows/python-release.yml" or .path == ".github/workflows/rust-release.yml")]
+          | group_by(.path) | map(max_by(.run_attempt))
+          | map(select(.status == "completed" and .conclusion == "success"))
+          | .[] | "\(.id) \(.run_attempt) \(.path)"')
+        if [ "$(grep -c . <<<"$runs" || true)" != 2 ]; then
+          echo "Both release runs for $main have not succeeded yet; the last completion decides."
+          exit 0
+        fi
+        # A green run can still have skipped its planner (for example, a rerun by
+        # someone the actor guard rejects), so check the planner job itself.
+        while read -r id attempt path; do
+          case "$path" in
+            .github/workflows/python-release.yml) planner='Version and changelog' ;;
+            .github/workflows/rust-release.yml) planner='Review version and changelog' ;;
+          esac
+          result=$(GH_TOKEN="$RUNS_TOKEN" PLANNER="$planner" gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/attempts/$attempt/jobs?per_page=100" --jq '[.jobs[] | select(.name == env.PLANNER) | .conclusion] | join(",")')
+          if [ "$result" != success ]; then
+            echo "The $planner job for $main did not succeed ($result); leaving release PRs alone."
+            exit 0
+          fi
+        done <<<"$runs"
+        # Look up each release branch by exact head, so no page limit can hide one.
+        pending='[]'
+        for component in launchline rust; do
+          found=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:release-please--branches--main--components--$component" --jq '[.[]
+            | select(.user.login == "mikejhill-release[bot]")
+            | select(.head.repo.full_name == env.GITHUB_REPOSITORY)
+            | select(any(.labels[]; .name == "autorelease: pending"))
+            | select(.draft | not)
+            | {number, sha: .head.sha, armed: (.auto_merge != null)}]')
+          pending=$(jq -c --argjson f "$found" '. + $f' <<<"$pending")
+        done
+        # Arm one component at a time. The other is armed after the push that this
+        # merge creates, once both planners have finished on it.
+        if [ "$(jq '[.[] | select(.armed)] | length' <<<"$pending")" != 0 ]; then
+          echo 'A release PR is already armed; the next one waits for its merge.'
+          exit 0
+        fi
+        next=$(jq -r 'first(.[] | "\(.number) \(.sha)") // empty' <<<"$pending")
+        [ -n "$next" ] || { echo 'No open release PR to arm.'; exit 0; }
+        read -r number head <<<"$next"
+        [[ "$number" =~ ^[0-9]+$ && "$head" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Unexpected release PR data' >&2; exit 1; }
+        # Re-check main right before arming: a merge since the checks above means
+        # planners are running again, so the completion for that push decides.
+        if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$main" ]; then
+          echo "main moved past $main; the run for the newer push arms instead."
+          exit 0
+        fi
+        # --match-head-commit applies when arming. A later release-please push to the
+        # PR keeps the request, and the newer head merges once it passes CI.
+        gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$head"
+        echo "Armed auto-merge on release PR #$number at $head"

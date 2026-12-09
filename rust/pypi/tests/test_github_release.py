@@ -272,6 +272,9 @@ def test_release_workflows_require_review_and_preserve_publisher_isolation() -> 
         "/reviews" in step.get("run", "") or "gh pr merge" in step.get("run", "")
         for step in planner["steps"]
     )
+    assert "gh pr merge" not in json.dumps(normal), (
+        "Release auto-merge lives in release-auto-merge.yml, outside the release run"
+    )
     assert set(repair["jobs"]) == {"github-release"}
     assert set(normal["jobs"]["github-release"]["needs"]) == {
         "target",

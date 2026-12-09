@@ -163,3 +163,30 @@ gh() {
             assert "release create" not in calls, (
                 "Retry must reuse the matching existing release"
             )
+
+
+RELEASE_ACTOR_GUARD = (
+    "github.ref == 'refs/heads/main'"
+    " && ((github.actor == 'mikejhill' && github.actor_id == '3606315')"
+    " || github.actor_id == '365712306')"
+    " && (github.triggering_actor == 'mikejhill'"
+    " || github.triggering_actor == 'mikejhill-release[bot]')"
+)
+
+
+@pytest.mark.parametrize("workflow", ["python-release.yml"])
+def test_release_jobs_accept_only_the_owner_or_the_release_app(workflow: str) -> None:
+    """Owner pushes and release-App auto-merges both release; nobody else does."""
+    root = Path(__file__).resolve().parents[2]
+    jobs = yaml.safe_load(
+        (root / ".github/workflows" / workflow).read_text(encoding="utf-8")
+    )["jobs"]
+    guarded = {
+        name: job["if"] for name, job in jobs.items() if "actor" in job.get("if", "")
+    }
+    assert guarded, "Release jobs must keep an actor guard"
+    for name, condition in guarded.items():
+        assert condition.startswith(RELEASE_ACTOR_GUARD), name
+    for name, job in jobs.items():
+        if name not in guarded:
+            assert job.get("environment") is None, f"{name} is unguarded"

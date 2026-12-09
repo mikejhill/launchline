@@ -232,6 +232,58 @@ class TestRegistryRetry:
                     )
 
 
+def check_auto_merge_workflow(root: Path, release_content: str) -> None:
+    """Arming lives in its own workflow, so it never changes a release run's result."""
+    assert "gh pr merge" not in release_content
+    text = (root / ".github/workflows/release-auto-merge.yml").read_text()
+    workflow = yaml.safe_load(text)
+    trigger = workflow["on"]["workflow_run"]
+    assert trigger["workflows"] == ["Python release", "Rust release"]
+    assert trigger["types"] == ["completed"]
+    assert trigger["branches"] == ["main"]
+    assert workflow["permissions"] == {}
+    assert "concurrency" not in workflow, "Only eligible jobs may queue"
+    job = workflow["jobs"]["arm"]
+    assert job["concurrency"] == {
+        "group": "release-auto-merge",
+        "cancel-in-progress": False,
+    }
+    for required in (
+        "vars.RELEASE_AUTO_MERGE == 'true'",
+        "github.event.workflow_run.conclusion == 'success'",
+        "github.event.workflow_run.event == 'push'",
+        "github.event.workflow_run.actor.id == 3606315",
+        "github.event.workflow_run.actor.id == 365712306",
+    ):
+        assert required in job["if"], required
+    assert job["environment"] == "main"
+    assert job["permissions"] == {"actions": "read"}
+    assert not any("checkout@" in s.get("uses", "") for s in job["steps"])
+    run = job["steps"][-1]["run"]
+    assert "RUN_SHA" not in run, "Decide from current main, not the event"
+    order = [
+        "allow=$(gh api",
+        "Both release runs for $main have not succeeded yet",
+        "/attempts/$attempt/jobs",
+        "head=$GITHUB_REPOSITORY_OWNER:release-please--branches--main--components--",
+        "select(.armed)",
+        '!= "$main" ]',
+        "gh pr merge",
+    ]
+    assert [run.index(x) for x in order] == sorted(run.index(x) for x in order)
+    assert '.user.login == "mikejhill-release[bot]"' in run
+    assert '.name == "autorelease: pending"' in run
+    assert "per_page=100" not in run.split("for component in")[1]
+    assert "select(.draft | not)" in run
+    for name in ("python-release.yml", "rust-release.yml"):
+        release = yaml.safe_load((root / ".github/workflows" / name).read_text())
+        planner = release["jobs"]["release-please"]["name"]
+        assert f"planner='{planner}'" in run, f"{name} planner renamed"
+    assert "--auto --squash --match-head-commit" in run
+    assert text.count("gh pr merge") == 1
+    assert "--admin" not in text
+
+
 class TestReleaseArchitecture:
     """Keep release PR, source validation and publishing boundaries in the real YAML."""
 
@@ -267,7 +319,7 @@ class TestReleaseArchitecture:
         assert "actions" not in job["permissions"]
         assert workflow["permissions"] == {"contents": "read"}
         assert "force-patch" not in content
-        assert "gh pr merge" not in content
+        check_auto_merge_workflow(root.parent, content)
         assert "gh pr review" not in content
         assert "/approve" not in content
         assert "gh workflow run" not in content

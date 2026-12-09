@@ -34,7 +34,42 @@ mismatches, then emits the source SHA and package hashes.
 Owner pushes to main and a manual `Release` workflow refresh use the same pinned
 release-please action as VerdiClip. There is no force-patch publication switch.
 Release PRs use `chore: release X.Y.Z` titles and need normal review and CI.
-No workflow approves or merges them automatically.
+No workflow approves them.
+
+By default the owner merges release PRs by hand. Auto-merge is opt-in. It needs
+the repository's auto-merge setting on and repository variable
+`RELEASE_AUTO_MERGE` set to `true`. The separate `Release auto-merge` workflow
+then runs after each successful Python or Rust release run for a push to main.
+It works from the current `main` commit, not the event that started it, so a
+queued run that replaced another still decides correctly. It arms squash
+auto-merge on one open, App-authored release PR (branch
+`release-please--branches--main--components--launchline` or `--rust`, looked
+up by exact head, labelled `autorelease: pending` and not a draft), but only when all of
+these hold:
+
+- Both release runs for current `main` have succeeded, including their planner
+  jobs.
+- No release PR is armed already.
+- `main` has not moved by the time it arms.
+
+It arms one component at a time. The other is armed after the push that the
+first merge creates, so two release merges never race a planner.
+`--match-head-commit` checks the head when it arms. A later release-please push
+keeps the request, and that newer head merges once it passes the required
+`CI passed` check. Arming runs outside the release workflows, so an arming
+failure never changes a release run's result.
+
+Known limit: the gates apply when a PR is armed, not when GitHub merges it. If
+another push lands on `main` after arming and its planner is still running at
+the moment the release PR merges, that planner can tag the release at the wrong
+commit. The exact-source check then refuses to publish it. A manual merge during
+a planner run has the same race. If it happens, publish the release by hand from
+its tag.
+
+To return to manual merges, set `RELEASE_AUTO_MERGE` to anything but `true` (or
+turn the repository setting off). Then cancel requests already stored on open
+release PRs with `gh pr merge <number> --disable-auto`: changing the variable
+alone does not cancel an armed PR.
 
 ## CI for bot-created PRs
 
@@ -54,8 +89,10 @@ authorize automation to approve reviews or bypass rules.
 
 ## Build and publish boundaries
 
-Both original actor and rerun initiator must be `mikejhill`, and publication runs
-only from main. The created tag must resolve to that exact merge. Read-only
+The original actor must be `mikejhill` (actor ID 3606315) or the release App bot
+(actor ID 365712306, so its auto-merges still publish). The rerun initiator must be
+one of those two. Publication runs only from main. The repair workflow stays
+owner-only. The created tag must resolve to that exact merge. Read-only
 matrix/build jobs check out its SHA with credential persistence disabled.
 Publisher jobs consume the same immutable artifact ID, and never check out or
 execute repository code. Third-party actions remain pinned to full SHAs.

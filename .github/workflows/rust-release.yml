@@ -14,7 +14,7 @@ concurrency:
 jobs:
   release-please:
     name: Review version and changelog
-    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill'
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Holds RELEASE_APP_PRIVATE_KEY; its branch policy releases it only to runs on main.
@@ -72,8 +72,8 @@ jobs:
         config-file: rust/release-please-config.json
         manifest-file: rust/.release-please-manifest.json
   target:
-    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.release-please.outputs.release_created
-      == 'true'
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') && needs.release-please.outputs.release_created
+      == 'true' # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -187,8 +187,8 @@ jobs:
     needs:
     - target
     - ci
-    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.target.outputs.version
-      != ''
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') && needs.target.outputs.version
+      != '' # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -230,8 +230,8 @@ jobs:
   attest:
     name: Attest tested crate
     needs: build
-    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.build.result
-      == 'success'
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') && needs.build.result
+      == 'success' # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -254,8 +254,8 @@ jobs:
     - target
     - build
     - attest
-    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.build.result
-      == 'success' && needs.attest.result == 'success'
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') && needs.build.result
+      == 'success' && needs.attest.result == 'success' # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: crates-io
@@ -601,8 +601,8 @@ jobs:
     needs:
     - target
     - crates
-    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.crates.result
-      == 'success'
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') && needs.crates.result
+      == 'success' # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -638,8 +638,8 @@ jobs:
     - build
     - crates
     - source-tag
-    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.crates.result
-      == 'success' && needs.source-tag.result == 'success'
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') && needs.crates.result
+      == 'success' && needs.source-tag.result == 'success' # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
