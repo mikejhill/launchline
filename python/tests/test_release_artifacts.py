@@ -263,11 +263,21 @@ class TestReleaseArchitecture:
             "45996ed1f6d02564a971a2fa1b5860e934307cf7"
         )
         assert action["with"]["token"] == "${{ steps.app-token.outputs.token }}"
-        assert len(job["steps"]) == 4
+        assert len(job["steps"]) == 5
         assert "actions" not in job["permissions"]
         assert workflow["permissions"] == {"contents": "read"}
         assert "force-patch" not in content
-        assert "gh pr merge" not in content
+        arm = job["steps"][4]
+        assert arm["name"] == "Arm auto-merge on the release PR"
+        assert arm["if"] == (
+            "vars.RELEASE_AUTO_MERGE == 'true'"
+            " && steps.release.outputs.prs_created == 'true'"
+        )
+        assert arm["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
+        assert "--auto --squash --match-head-commit" in arm["run"]
+        assert "[ \"$author\" = 'mikejhill-release[bot]' ]" in arm["run"]
+        assert content.count("gh pr merge") == 1, "Only the release App arms merges"
+        assert "--admin" not in content
         assert "gh pr review" not in content
         assert "/approve" not in content
         assert "gh workflow run" not in content

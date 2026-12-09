@@ -45,7 +45,16 @@ def test_release_app_is_required_and_ci_remains_read_only() -> None:
     release = planner["steps"][2]
     assert release["id"] == "release"
     assert release["with"]["token"] == "${{ steps.app-token.outputs.token }}"
-    assert len(planner["steps"]) == 3
+    arm = planner["steps"][3]
+    assert arm["name"] == "Arm auto-merge on the release PR"
+    assert arm["if"] == (
+        "vars.RELEASE_AUTO_MERGE == 'true'"
+        " && steps.release.outputs.prs_created == 'true'"
+    )
+    assert arm["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
+    assert "--auto --squash --match-head-commit" in arm["run"]
+    assert "[ \"$author\" = 'mikejhill-release[bot]' ]" in arm["run"]
+    assert len(planner["steps"]) == 4
     assert "/approve" not in content and "gh workflow run" not in content
     assert "merge" not in gate["run"] and "/reviews" not in gate["run"]
 

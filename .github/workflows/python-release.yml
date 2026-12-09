@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release-please:
-    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill'
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Holds RELEASE_APP_PRIVATE_KEY; its branch policy releases it only to runs on main.
@@ -78,6 +78,26 @@ jobs:
         actual=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
         test "$actual" = "$GITHUB_SHA" || { echo 'Release tag does not match reviewed merge.' >&2; exit 1; }
         printf 'version=%s\n' "${TAG#v}" >> "$GITHUB_OUTPUT"
+    # Auto-merge is opt-in: it needs repository auto-merge enabled and RELEASE_AUTO_MERGE=true.
+    # The required "CI passed" check holds the merge until the release PR is green, and the
+    # App's merge passes the actor guards above, so the release jobs still run.
+    - name: Arm auto-merge on the release PR
+      if: vars.RELEASE_AUTO_MERGE == 'true' && steps.release.outputs.prs_created == 'true'
+      env:
+        GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        PRS: ${{ steps.release.outputs.prs }}
+      run: |
+        set -euo pipefail
+        for number in $(jq -r '.[].number' <<<"$PRS"); do
+          [[ "$number" =~ ^[0-9]+$ ]] || { echo "::error::Unexpected release PR number" >&2; exit 1; }
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number")
+          author=$(jq -r .user.login <<<"$pr")
+          branch=$(jq -r .head.ref <<<"$pr")
+          head=$(jq -r .head.sha <<<"$pr")
+          [ "$author" = 'mikejhill-release[bot]' ] || { echo "::error::Release PR #$number is not from the release App" >&2; exit 1; }
+          [[ "$branch" == release-please--branches--main* ]] || { echo "::error::Release PR #$number is not a release-please branch" >&2; exit 1; }
+          gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$head"
+        done
     name: Version and changelog
     permissions:
       contents: write
@@ -179,8 +199,8 @@ jobs:
         retention-days: 7
     name: Build
   github-release:
-    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.pypi.result
-      == 'success'
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') && needs.pypi.result
+      == 'success' # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
     needs:
     - release-please
     - build
@@ -260,8 +280,8 @@ jobs:
         TAG: v${{ needs.release-please.outputs.version }}
     name: Github Release
   pypi:
-    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.attest.result
-      == 'success'
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') && needs.attest.result
+      == 'success' # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
     needs:
     - release-please
     - build
@@ -333,8 +353,8 @@ jobs:
   attest:
     name: Attest tested artifacts
     needs: build
-    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.build.result
-      == 'success'
+    if: github.ref == 'refs/heads/main' && ((github.actor == 'mikejhill' && github.actor_id == '3606315') || github.actor_id == '365712306') && (github.triggering_actor == 'mikejhill' || github.triggering_actor == 'mikejhill-release[bot]') && needs.build.result
+      == 'success' # zizmor: ignore[bot-conditions] push to main; App identity is pinned by actor_id
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
