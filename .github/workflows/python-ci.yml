@@ -45,7 +45,7 @@ jobs:
         set -euo pipefail
         [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
         test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-    - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e
+    - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
       with:
         python-version: ${{ matrix.python }}
     - run: uv sync --locked --group dev
