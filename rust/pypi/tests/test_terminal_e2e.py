@@ -108,7 +108,8 @@ class TerminalSession:
                 try:
                     self.output += self._messages.get(timeout=0.01)
                 except queue.Empty:
-                    assert time.monotonic() < deadline, self.output
+                    pass
+                assert time.monotonic() < deadline, self.output
         while self._process.isalive():
             try:
                 self.output += self._messages.get(timeout=0.01)
