@@ -1,0 +1,755 @@
+name: Release
+'on':
+  push:
+    branches:
+    - main
+  workflow_dispatch: null
+permissions:
+  contents: read
+env:
+  RELEASE_IDENTITY: app
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  release-please:
+    name: Review version and changelog
+    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Holds RELEASE_APP_PRIVATE_KEY; its branch policy releases it only to runs on main.
+    environment: main
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      version: ${{ steps.release.outputs.version }}
+      sha: ${{ steps.release.outputs.sha }}
+      body: ${{ steps.release.outputs.body }}
+    steps:
+    # Release identity: the owner's release App, so release PR events start every check.
+    - id: app-token
+      if: env.RELEASE_IDENTITY == 'app'
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+        private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        permission-contents: write
+        permission-pull-requests: write
+        permission-issues: write
+    # Exactly the declared credential is available: the token chains below
+    # then always resolve to it, and GITHUB_TOKEN is used only when declared.
+    - name: Require the release identity
+      env:
+        APP_TOKEN: ${{ steps.app-token.outputs.token }}
+        PAT: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+      run: |
+        case "$RELEASE_IDENTITY" in
+          app)
+            if [ -z "$APP_TOKEN" ]; then
+              echo "::error::release App not configured: set repository variable RELEASE_APP_CLIENT_ID and secret RELEASE_APP_PRIVATE_KEY in environment main"
+              exit 1
+            fi ;;
+          pat)
+            if [ -z "$PAT" ]; then
+              echo "::error::RELEASE_PLEASE_TOKEN not configured: store it as a secret in environment main"
+              exit 1
+            fi ;;
+          github-token)
+            if [ -n "$PAT" ]; then
+              echo "::error::RELEASE_PLEASE_TOKEN is set; declare RELEASE_IDENTITY pat or delete the secret"
+              exit 1
+            fi ;;
+          *)
+            echo "::error::RELEASE_IDENTITY must be app, pat, or github-token"
+            exit 1 ;;
+        esac
+    - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7
+      id: release
+      with:
+        token: ${{ steps.app-token.outputs.token }}
+        config-file: release-please-config.json
+        manifest-file: .release-please-manifest.json
+  target:
+    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.release-please.outputs.release_created
+      == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      notes-id: ${{ steps.notes.outputs.artifact-id }}
+    steps:
+    - name: Validate reviewed release version and retain its notes
+      id: version
+      env:
+        VERSION: ${{ needs.release-please.outputs.version }}
+        RELEASE_SOURCE: ${{ needs.release-please.outputs.sha }}
+        RELEASE_NOTES: ${{ needs.release-please.outputs.body }}
+      run: |
+        python3 - <<'PY'
+        import os, pathlib, re
+        version = os.environ['VERSION']
+        if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version) is None:
+            raise ValueError('Invalid reviewed release version')
+        if os.environ['RELEASE_SOURCE'] != os.environ['GITHUB_SHA']:
+            raise ValueError('Reviewed release source differs from this main commit')
+        pathlib.Path('release-changelog.md').write_text(os.environ['RELEASE_NOTES'], encoding='utf-8')
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+            output.write(f'version={version}\n')
+        PY
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      id: notes
+      with:
+        name: release-target-notes
+        path: release-changelog.md
+        if-no-files-found: error
+        retention-days: 7
+    name: Target
+    needs:
+    - release-please
+  ci:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - os: ubuntu-latest
+          target: x86_64-unknown-linux-gnu
+          artifact: launchline-linux-x64
+        - os: windows-latest
+          target: x86_64-pc-windows-msvc
+          artifact: launchline-windows-x64
+        - os: macos-latest
+          target: aarch64-apple-darwin
+          artifact: launchline-macos-arm64
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+        ref: ${{ github.sha }}
+    - name: Validate dispatched source identity
+      if: github.event_name == 'workflow_dispatch'
+      shell: bash
+      env:
+        EXPECTED_SHA: ${{ github.sha }}
+        EXPECTED_WORKFLOW_SHA: ${{ github.sha }}
+      run: |
+        set -euo pipefail
+        if [ -n "$EXPECTED_SHA" ]; then
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$EXPECTED_WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$EXPECTED_WORKFLOW_SHA" = "$GITHUB_SHA" || { echo 'Trusted main workflow moved; validate its new definition.' >&2; exit 1; }
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA" || { echo 'Checked-out source differs from validated commit.' >&2; exit 1; }
+        fi
+    - name: Install pinned Rust toolchain
+      run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy
+    - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e
+    - run: cargo fmt --check
+    - run: cargo clippy --locked --all-targets -- -D warnings
+    - run: cargo test --locked
+    - run: cargo build --locked --release
+    - name: Format and lint retained test tooling
+      run: |
+        uv run --locked --project pypi ruff format --check pypi/src pypi/tests scripts
+        uv run --locked --project pypi ruff check pypi/src pypi/tests scripts
+    - name: Check Python wrapper source
+      run: uv run --locked --project pypi ty check pypi/src
+    - name: Build verified Cargo archive
+      run: uv run --locked --project pypi python scripts/build_crate.py
+    - name: Cargo registry publication dry-run without credentials
+      run: cargo publish --dry-run --locked --allow-dirty
+    - name: Clean install and test packaged Cargo application
+      run: uv run --locked --project pypi python scripts/crate_install_smoke.py
+    - name: Native installed-package and policy test results
+      if: always()
+      uses: mikepenz/action-junit-report@6ef3fdcfcd5f0b5d14df3e659ef19b8c6820f93d
+      with:
+        report_paths: junit.xml
+        annotate_only: true
+        check_annotations: false
+        require_tests: true
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      if: always()
+      with:
+        name: evidence-${{ matrix.os }}
+        path: |-
+          junit.xml
+          docs/validation/*json
+        if-no-files-found: error
+    name: Check
+  build:
+    name: Build tested crate without publishing credentials
+    needs:
+    - target
+    - ci
+    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.target.outputs.version
+      != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      artifact-id: ${{ steps.crate.outputs.artifact-id }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+        ref: ${{ github.sha }}
+    - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        artifact-ids: ${{ needs.target.outputs.notes-id }}
+        path: release-target
+    - name: Retain generated notes inside the crate
+      run: cp release-target/release-changelog.md release-changelog.md
+    - name: Install pinned Rust toolchain
+      run: rustup toolchain install 1.99.1 --profile minimal
+    - name: Set ephemeral Cargo release version
+      env:
+        VERSION: ${{ needs.target.outputs.version }}
+      run: uv run --locked --project pypi python scripts/set_release_version.py
+    - name: Build exact crate and registry metadata
+      env:
+        SOURCE_SHA: ${{ github.sha }}
+      run: uv run --locked --project pypi python scripts/build_crate.py
+    - name: Verify clean installed release crate
+      run: uv run --locked --project pypi python scripts/crate_install_smoke.py --terminal-only
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      id: crate
+      with:
+        name: trusted-crate
+        path: crate-release/*
+        if-no-files-found: error
+        retention-days: 7
+  attest:
+    name: Attest tested crate
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.build.result
+      == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        artifact-ids: ${{ needs.build.outputs.artifact-id }}
+        path: release
+    - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+      with:
+        subject-path: |-
+          release/*.crate
+          release/publish.json
+  crates:
+    name: Publish exact tested crate to crates.io
+    needs:
+    - target
+    - build
+    - attest
+    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.build.result
+      == 'success' && needs.attest.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        artifact-ids: ${{ needs.build.outputs.artifact-id }}
+        path: release
+    - name: Validate source ancestry and immutable tag boundary
+      shell: bash
+      env:
+        VERSION: ${{ needs.target.outputs.version }}
+        TAG: v${{ needs.target.outputs.version }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+        ancestor=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .merge_base_commit.sha)
+        test "$ancestor" = "$GITHUB_SHA" || { echo 'Release commit is no longer on main.' >&2; exit 1; }
+        existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq 'map(select(.ref == ("refs/tags/" + env.TAG)))[0].object.sha // ""')
+        test -z "$existing" || test "$existing" = "$GITHUB_SHA" || { echo 'Conflicting source tag exists.' >&2; exit 1; }
+    - name: Validate artifact before requesting credentials
+      env:
+        VERSION: ${{ needs.target.outputs.version }}
+        TAG: v${{ needs.target.outputs.version }}
+        CRATE_VERIFY_ONLY: '1'
+      run: |
+        python3 - <<'PY'
+        """Publish one verified, prebuilt Cargo archive without building or executing it."""
+
+        from __future__ import annotations
+
+        import hashlib
+        import json
+        import os
+        import re
+        import struct
+        import sys
+        import time
+        import urllib.error
+        import urllib.request
+        from pathlib import Path
+
+
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            """Never forward a registry credential through a redirect."""
+
+            def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+                """Reject redirects rather than broadening the credential destination."""
+                return
+
+
+        class CrateUpload:
+            """Use Cargo's documented upload protocol with a fixed registry destination."""
+
+            API = "https://crates.io/api/v1/crates"
+
+            @staticmethod
+            def bundle(directory: Path) -> tuple[dict[str, object], bytes, str]:
+                """Require the expected crate, version, digest and reviewed source SHA."""
+                record = json.loads((directory / "publish.json").read_text(encoding="utf-8"))
+                version = os.environ["VERSION"]
+                source = os.environ["GITHUB_SHA"]
+                if (
+                    re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) is None
+                    or re.fullmatch(r"[0-9a-f]{40}", source) is None
+                ):
+                    raise ValueError("Invalid release identity")
+                package = record["package"]
+                if (
+                    package["name"] != "launchline"
+                    or package["vers"] != version
+                    or record["source_sha"] != source
+                ):
+                    raise ValueError("Release identity does not match reviewed source")
+                filename = f"launchline-{version}.crate"
+                if record["crate_file"] != filename:
+                    raise ValueError("Unexpected crate filename")
+                path = directory / filename
+                if not 0 < path.stat().st_size <= 10 * 1024 * 1024:
+                    raise ValueError("Crate exceeds registry size boundary")
+                payload = path.read_bytes()
+                digest = hashlib.sha256(payload).hexdigest()
+                if (
+                    digest != record["sha256"]
+                    or package.get("repository")
+                    != "https://github.com/mikejhill/launchline-rust"
+                ):
+                    raise ValueError("Artifact checksum or repository mismatch")
+                return package, payload, digest
+
+            @staticmethod
+            def _existing(version: str) -> str | None:
+                """Return only the public registry checksum; distinguish 404 from failures."""
+                request = urllib.request.Request(
+                    f"{CrateUpload.API}/launchline/{version}",
+                    headers={
+                        "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline-rust)"
+                    },
+                )
+                try:
+                    with urllib.request.build_opener(NoRedirect()).open(
+                        request, timeout=30
+                    ) as response:
+                        return str(json.load(response)["version"]["checksum"])
+                except urllib.error.HTTPError as error:
+                    if error.code == 404:
+                        return None
+                    raise RuntimeError(
+                        f"Registry inspection failed (HTTP {error.code})"
+                    ) from None
+
+            @staticmethod
+            def publish(directory: Path) -> None:
+                """Upload once or accept an exact-checksum retry; never overwrite a version."""
+                package, payload, digest = CrateUpload.bundle(directory)
+                version = str(package["vers"])
+                existing = CrateUpload._existing(version)
+                if existing is not None:
+                    if existing != digest:
+                        raise ValueError("Existing registry version has different bytes")
+                    sys.stdout.write("Registry already contains the exact tested crate.\n")
+                    return
+                metadata = json.dumps(package, separators=(",", ":")).encode()
+                body = (
+                    struct.pack("<I", len(metadata))
+                    + metadata
+                    + struct.pack("<I", len(payload))
+                    + payload
+                )
+                request = urllib.request.Request(
+                    CrateUpload.API + "/new",
+                    data=body,
+                    method="PUT",
+                    headers={
+                        "Authorization": os.environ["CRATES_IO_TOKEN"],
+                        "Content-Type": "application/octet-stream",
+                        "Accept": "application/json",
+                        "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline-rust)",
+                    },
+                )
+                try:
+                    with urllib.request.build_opener(NoRedirect()).open(
+                        request, timeout=60
+                    ) as response:
+                        result = json.load(response)
+                        if result.get("errors"):
+                            raise RuntimeError("Registry rejected the upload")
+                except (urllib.error.URLError, TimeoutError) as error:
+                    raise RuntimeError(
+                        "Upload outcome uncertain; inspect exact version/checksum before retry"
+                    ) from error
+                for _attempt in range(12):
+                    existing = CrateUpload._existing(version)
+                    if existing is not None:
+                        if existing != digest:
+                            raise ValueError("Published checksum differs from tested artifact")
+                        sys.stdout.write("Published exact tested crate to crates.io.\n")
+                        return
+                    time.sleep(5)
+                raise RuntimeError(
+                    "Upload accepted but visibility unconfirmed; inspect before retry"
+                )
+
+            @staticmethod
+            def main() -> None:
+                """Validate without credentials, or publish the same already-tested archive."""
+                directory = Path("release")
+                if os.environ.get("CRATE_VERIFY_ONLY") == "1":
+                    CrateUpload.bundle(directory)
+                    sys.stdout.write("Verified crate release bundle.\n")
+                else:
+                    CrateUpload.publish(directory)
+
+
+        if __name__ == "__main__":
+            CrateUpload.main()
+
+        PY
+    - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9
+      id: auth
+    - name: Publish prebuilt archive without executing package code
+      env:
+        VERSION: ${{ needs.target.outputs.version }}
+        TAG: v${{ needs.target.outputs.version }}
+        CRATES_IO_TOKEN: ${{ steps.auth.outputs.token }}
+      run: |
+        python3 - <<'PY'
+        """Publish one verified, prebuilt Cargo archive without building or executing it."""
+
+        from __future__ import annotations
+
+        import hashlib
+        import json
+        import os
+        import re
+        import struct
+        import sys
+        import time
+        import urllib.error
+        import urllib.request
+        from pathlib import Path
+
+
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            """Never forward a registry credential through a redirect."""
+
+            def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+                """Reject redirects rather than broadening the credential destination."""
+                return
+
+
+        class CrateUpload:
+            """Use Cargo's documented upload protocol with a fixed registry destination."""
+
+            API = "https://crates.io/api/v1/crates"
+
+            @staticmethod
+            def bundle(directory: Path) -> tuple[dict[str, object], bytes, str]:
+                """Require the expected crate, version, digest and reviewed source SHA."""
+                record = json.loads((directory / "publish.json").read_text(encoding="utf-8"))
+                version = os.environ["VERSION"]
+                source = os.environ["GITHUB_SHA"]
+                if (
+                    re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) is None
+                    or re.fullmatch(r"[0-9a-f]{40}", source) is None
+                ):
+                    raise ValueError("Invalid release identity")
+                package = record["package"]
+                if (
+                    package["name"] != "launchline"
+                    or package["vers"] != version
+                    or record["source_sha"] != source
+                ):
+                    raise ValueError("Release identity does not match reviewed source")
+                filename = f"launchline-{version}.crate"
+                if record["crate_file"] != filename:
+                    raise ValueError("Unexpected crate filename")
+                path = directory / filename
+                if not 0 < path.stat().st_size <= 10 * 1024 * 1024:
+                    raise ValueError("Crate exceeds registry size boundary")
+                payload = path.read_bytes()
+                digest = hashlib.sha256(payload).hexdigest()
+                if (
+                    digest != record["sha256"]
+                    or package.get("repository")
+                    != "https://github.com/mikejhill/launchline-rust"
+                ):
+                    raise ValueError("Artifact checksum or repository mismatch")
+                return package, payload, digest
+
+            @staticmethod
+            def _existing(version: str) -> str | None:
+                """Return only the public registry checksum; distinguish 404 from failures."""
+                request = urllib.request.Request(
+                    f"{CrateUpload.API}/launchline/{version}",
+                    headers={
+                        "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline-rust)"
+                    },
+                )
+                try:
+                    with urllib.request.build_opener(NoRedirect()).open(
+                        request, timeout=30
+                    ) as response:
+                        return str(json.load(response)["version"]["checksum"])
+                except urllib.error.HTTPError as error:
+                    if error.code == 404:
+                        return None
+                    raise RuntimeError(
+                        f"Registry inspection failed (HTTP {error.code})"
+                    ) from None
+
+            @staticmethod
+            def publish(directory: Path) -> None:
+                """Upload once or accept an exact-checksum retry; never overwrite a version."""
+                package, payload, digest = CrateUpload.bundle(directory)
+                version = str(package["vers"])
+                existing = CrateUpload._existing(version)
+                if existing is not None:
+                    if existing != digest:
+                        raise ValueError("Existing registry version has different bytes")
+                    sys.stdout.write("Registry already contains the exact tested crate.\n")
+                    return
+                metadata = json.dumps(package, separators=(",", ":")).encode()
+                body = (
+                    struct.pack("<I", len(metadata))
+                    + metadata
+                    + struct.pack("<I", len(payload))
+                    + payload
+                )
+                request = urllib.request.Request(
+                    CrateUpload.API + "/new",
+                    data=body,
+                    method="PUT",
+                    headers={
+                        "Authorization": os.environ["CRATES_IO_TOKEN"],
+                        "Content-Type": "application/octet-stream",
+                        "Accept": "application/json",
+                        "User-Agent": "launchline-release/1 (github.com/mikejhill/launchline-rust)",
+                    },
+                )
+                try:
+                    with urllib.request.build_opener(NoRedirect()).open(
+                        request, timeout=60
+                    ) as response:
+                        result = json.load(response)
+                        if result.get("errors"):
+                            raise RuntimeError("Registry rejected the upload")
+                except (urllib.error.URLError, TimeoutError) as error:
+                    raise RuntimeError(
+                        "Upload outcome uncertain; inspect exact version/checksum before retry"
+                    ) from error
+                for _attempt in range(12):
+                    existing = CrateUpload._existing(version)
+                    if existing is not None:
+                        if existing != digest:
+                            raise ValueError("Published checksum differs from tested artifact")
+                        sys.stdout.write("Published exact tested crate to crates.io.\n")
+                        return
+                    time.sleep(5)
+                raise RuntimeError(
+                    "Upload accepted but visibility unconfirmed; inspect before retry"
+                )
+
+            @staticmethod
+            def main() -> None:
+                """Validate without credentials, or publish the same already-tested archive."""
+                directory = Path("release")
+                if os.environ.get("CRATE_VERIFY_ONLY") == "1":
+                    CrateUpload.bundle(directory)
+                    sys.stdout.write("Verified crate release bundle.\n")
+                else:
+                    CrateUpload.publish(directory)
+
+
+        if __name__ == "__main__":
+            CrateUpload.main()
+
+        PY
+  source-tag:
+    name: Record immutable source version tag
+    needs:
+    - target
+    - crates
+    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.crates.result
+      == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+    - name: Create source tag after verified registry publication
+      shell: bash
+      env:
+        VERSION: ${{ needs.target.outputs.version }}
+        TAG: v${{ needs.target.outputs.version }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+        ancestor=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .merge_base_commit.sha)
+        test "$ancestor" = "$GITHUB_SHA" || { echo 'Release commit is no longer on main.' >&2; exit 1; }
+        python3 - <<'PY'
+        import json,os,pathlib,re
+        assert re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+',os.environ['TAG'])
+        assert re.fullmatch(r'[0-9a-f]{40}',os.environ['GITHUB_SHA'])
+        pathlib.Path('source-ref.json').write_text(json.dumps({'ref':'refs/tags/'+os.environ['TAG'],'sha':os.environ['GITHUB_SHA']}))
+        PY
+        if ! gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" --input source-ref.json >/dev/null 2>tag-create-error.txt; then
+          actual=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          test "$actual" = "$GITHUB_SHA" || { echo 'Conflicting source tag or ref creation failure.' >&2; exit 1; }
+        fi
+        actual=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+        test "$actual" = "$GITHUB_SHA" || exit 1
+  github-release:
+    name: Complete verified GitHub release
+    needs:
+    - target
+    - build
+    - crates
+    - source-tag
+    if: github.ref == 'refs/heads/main' && github.actor == 'mikejhill' && github.triggering_actor == 'mikejhill' && needs.crates.result
+      == 'success' && needs.source-tag.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        artifact-ids: ${{ needs.build.outputs.artifact-id }}
+        path: release
+    - name: Reconcile published package, provenance, notes and assets
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ needs.target.outputs.version }}
+        SOURCE_SHA: ${{ github.sha }}
+        SOURCE_RUN_ID: ${{ github.run_id }}
+      run: "python3 - <<'PY'\n\"\"\"Reconcile a GitHub release with an already-published, attested Cargo archive.\"\"\"\n\n\
+        from __future__ import annotations\n\nimport hashlib\nimport json\nimport os\nimport re\nimport subprocess\nimport\
+        \ tarfile\nimport tempfile\nimport urllib.request\nfrom pathlib import Path\n\n\nclass GitHubRelease:\n    \"\"\"\
+        Publish a complete draft only after immutable package and source checks.\"\"\"\n\n    REPO = \"mikejhill/launchline-rust\"\
+        \n\n    @staticmethod\n    def gh(*args: str) -> str:\n        \"\"\"Run only explicit GitHub CLI arguments, with\
+        \ bounded execution.\"\"\"\n        try:\n            return subprocess.run(\n                [\"gh\", *args],\n \
+        \               check=True,\n                capture_output=True,\n                text=True,\n                encoding=\"\
+        utf-8\",\n                timeout=120,\n            ).stdout\n        except subprocess.CalledProcessError as error:\n\
+        \            if args[:2] == (\"attestation\", \"verify\"):\n                diagnostic = re.sub(\n               \
+        \     r\"(?i)authorization:[^\\r\\n]*\",\n                    \"Authorization: [redacted]\",\n                   \
+        \ error.stderr or \"No verifier diagnostic returned.\",\n                )\n                diagnostic = re.sub(\n\
+        \                    r\"(?i)(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]+\",\n                    \"[redacted]\",\n    \
+        \                diagnostic,\n                )\n                diagnostic = re.sub(r\"[\\x00-\\x08\\x0b-\\x1f\\\
+        x7f]\", \"\", diagnostic)\n                raise RuntimeError(\n                    \"Attestation verification failed:\
+        \ \" + diagnostic[-4000:]\n                ) from None\n            raise\n\n    @classmethod\n    def api(cls, path:\
+        \ str) -> object:\n        \"\"\"Inspect the fixed repository without accepting a supplied remote URL.\"\"\"\n   \
+        \     return json.loads(cls.gh(\"api\", f\"repos/{cls.REPO}/{path}\"))\n\n    @staticmethod\n    def digest(path:\
+        \ Path) -> str:\n        \"\"\"Hash the exact local bytes rather than trusting filenames or asset sizes.\"\"\"\n \
+        \       return hashlib.sha256(path.read_bytes()).hexdigest()\n\n    @classmethod\n    def prepare(cls, directory:\
+        \ Path) -> tuple[str, str, str, list[Path]]:\n        \"\"\"Require registry checksum, exact tag/source and verified\
+        \ build provenance.\"\"\"\n        record = json.loads((directory / \"publish.json\").read_text(encoding=\"utf-8\"\
+        ))\n        version = os.environ[\"VERSION\"]\n        source = record[\"source_sha\"]\n        if (\n           \
+        \ re.fullmatch(r\"[0-9]+\\.[0-9]+\\.[0-9]+\", version) is None\n            or re.fullmatch(r\"[0-9a-f]{40}\", source)\
+        \ is None\n            or os.environ.get(\"SOURCE_SHA\", source) != source\n            or record[\"package\"][\"\
+        name\"] != \"launchline\"\n            or record[\"package\"][\"vers\"] != version\n            or record[\"package\"\
+        ][\"repository\"] != f\"https://github.com/{cls.REPO}\"\n            or record[\"crate_file\"] != f\"launchline-{version}.crate\"\
+        \n        ):\n            raise ValueError(\"Unexpected release identity\")\n        archive = directory / record[\"\
+        crate_file\"]\n        if not 0 < archive.stat().st_size <= 10 * 1024 * 1024:\n            raise ValueError(\"Unexpected\
+        \ archive size\")\n        digest = cls.digest(archive)\n        if digest != record[\"sha256\"]:\n            raise\
+        \ ValueError(\"Artifact checksum mismatch\")\n        request = urllib.request.Request(\n            f\"https://crates.io/api/v1/crates/launchline/{version}\"\
+        ,\n            headers={\"User-Agent\": f\"launchline-release/1 (github.com/{cls.REPO})\"},\n        )\n        with\
+        \ urllib.request.urlopen(request, timeout=30) as response:\n            registry = json.load(response)[\"version\"\
+        ]\n        if registry[\"checksum\"] != digest or registry[\"yanked\"]:\n            raise ValueError(\"Published\
+        \ crate differs or is yanked\")\n        tag = f\"v{version}\"\n        if cls.api(f\"commits/{tag}\")[\"sha\"] !=\
+        \ source:\n            raise ValueError(\"Existing source tag differs; never create or move it\")\n        if cls.api(f\"\
+        compare/{source}...main\")[\"merge_base_commit\"][\"sha\"] != source:\n            raise ValueError(\"Release source\
+        \ is not on main\")\n        run = cls.api(f\"actions/runs/{os.environ['SOURCE_RUN_ID']}\")\n        if (\n      \
+        \      run[\"head_sha\"] != source\n            or run[\"head_branch\"] != \"main\"\n            or run[\"event\"\
+        ] != \"push\"\n            or run[\"path\"] != \".github/workflows/release.yml\"\n            or run[\"status\"] not\
+        \ in (\"in_progress\", \"completed\")\n            or (run[\"status\"] == \"completed\" and run[\"conclusion\"] !=\
+        \ \"success\")\n        ):\n            raise ValueError(\"Artifact run is not the successful source release\")\n\
+        \        with tarfile.open(archive) as packaged:\n            prefix = f\"launchline-{version}/\"\n            vcs\
+        \ = json.load(packaged.extractfile(prefix + \".cargo_vcs_info.json\"))\n            if vcs[\"git\"][\"sha1\"] != source:\n\
+        \                raise ValueError(\"Archive source differs\")\n            member = packaged.getmember(prefix + \"\
+        release-changelog.md\")\n            if member.size > 256 * 1024:\n                raise ValueError(\"Release notes\
+        \ exceed boundary\")\n            notes = packaged.extractfile(member).read().decode(\"utf-8\")\n        # Fetch and\
+        \ verify the bundle itself before attaching it as an asset.\n        cls.gh(\"attestation\", \"download\", str(archive),\
+        \ \"--repo\", cls.REPO)\n        # gh uses a colon on POSIX and a dash on Windows. Accept exactly one\n        # known\
+        \ filename; never substitute or skip verification when absent.\n        candidates = [\n            path\n       \
+        \     for separator in (\":\", \"-\")\n            if (path := Path(f\"sha256{separator}{digest}.jsonl\")).is_file()\n\
+        \        ]\n        if len(candidates) != 1:\n            raise ValueError(\"Expected exactly one downloaded attestation\
+        \ bundle\")\n        downloaded = candidates[0]\n        cls.gh(\n            \"attestation\",\n            \"verify\"\
+        ,\n            str(archive),\n            \"--repo\",\n            cls.REPO,\n            \"--bundle\",\n        \
+        \    str(downloaded),\n            \"--source-digest\",\n            source,\n            \"--source-ref\",\n    \
+        \        \"refs/heads/main\",\n            \"--deny-self-hosted-runners\",\n            \"--signer-workflow\",\n \
+        \           f\"{cls.REPO}/.github/workflows/release.yml\",\n        )\n        provenance = directory / f\"launchline-{version}.crate.intoto.jsonl\"\
+        \n        provenance.write_bytes(downloaded.read_bytes())\n        assets = [archive, directory / \"publish.json\"\
+        , provenance]\n        checksums = directory / \"SHA256SUMS\"\n        checksums.write_text(\n            \"\".join(f\"\
+        {cls.digest(path)}  {path.name}\\n\" for path in assets),\n            encoding=\"utf-8\",\n            newline=\"\
+        \\n\",\n        )\n        assets.append(checksums)\n        notes += (\n            f\"\\n### Installation and verification\\\
+        n\\n\"\n            f\"`cargo install launchline --version {version} --locked`\\n\\n\"\n            f\"[crates.io\
+        \ package](https://crates.io/crates/launchline/{version}) \xB7 \"\n            f\"[Source](https://github.com/{cls.REPO}/tree/{tag})\
+        \ \xB7 \"\n            f\"[Validated build](https://github.com/{cls.REPO}/actions/runs/{run['id']})\\n\\n\"\n    \
+        \        \"Assets contain the published Cargo source archive, registry metadata, \"\n            \"SHA-256 checksums\
+        \ and signed build provenance.\\n\\n\"\n            f\"`gh attestation verify launchline-{version}.crate --repo {cls.REPO}\
+        \ \"\n            f\"--source-digest {source} --deny-self-hosted-runners`\\n\"\n        )\n        return tag, source,\
+        \ notes, assets\n\n    @classmethod\n    def publish(cls, directory: Path) -> None:\n        \"\"\"Resume drafts/missing\
+        \ assets; reject conflicting bytes without clobbering.\"\"\"\n        tag, source, notes, assets = cls.prepare(directory)\n\
+        \        releases = cls.releases()\n        release = next((item for item in releases if item[\"tag_name\"] == tag),\
+        \ None)\n        if release is None:\n            body = directory / \"github-release-notes.md\"\n            body.write_text(notes,\
+        \ encoding=\"utf-8\")\n            cls.gh(\n                \"release\",\n                \"create\",\n          \
+        \      tag,\n                \"--repo\",\n                cls.REPO,\n                \"--verify-tag\",\n         \
+        \       \"--target\",\n                source,\n                \"--draft\",\n                \"--title\",\n     \
+        \           tag,\n                \"--notes-file\",\n                str(body),\n            )\n            # A network\
+        \ failure never retries creation blindly; the next run lists again.\n            identity = json.loads(\n        \
+        \        cls.gh(\n                    \"release\", \"view\", tag, \"--repo\", cls.REPO, \"--json\", \"databaseId\"\
+        \n                )\n            )\n            release = cls.api(f\"releases/{identity['databaseId']}\")\n      \
+        \  existing = {item[\"name\"] for item in release[\"assets\"]}\n        with tempfile.TemporaryDirectory(prefix=\"\
+        launchline-release-assets-\") as tmp:\n            for asset in assets:\n                if asset.name not in existing:\n\
+        \                    cls.gh(\"release\", \"upload\", tag, str(asset), \"--repo\", cls.REPO)\n                cls.gh(\n\
+        \                    \"release\",\n                    \"download\",\n                    tag,\n                 \
+        \   \"--repo\",\n                    cls.REPO,\n                    \"--pattern\",\n                    asset.name,\n\
+        \                    \"--dir\",\n                    tmp,\n                )\n                downloaded = Path(tmp)\
+        \ / asset.name\n                matches = cls.digest(downloaded) == cls.digest(asset)\n                if asset.name\
+        \ == \"SHA256SUMS\":\n                    # Historical Windows manifests use CRLF. Preserve those exact\n        \
+        \            # remote bytes while requiring identical checksum/name records.\n                    matches = (\n  \
+        \                      downloaded.read_bytes().replace(b\"\\r\\n\", b\"\\n\")\n                        == asset.read_bytes()\n\
+        \                    )\n                if not matches:\n                    raise ValueError(f\"Release asset differs:\
+        \ {asset.name}\")\n        if cls.api(f\"commits/{tag}\")[\"sha\"] != source:\n            raise ValueError(\"Source\
+        \ tag changed during reconciliation\")\n        if release[\"draft\"]:\n            cls.gh(\"release\", \"edit\",\
+        \ tag, \"--repo\", cls.REPO, \"--draft=false\")\n        final = cls.api(f\"releases/tags/{tag}\")\n        if final[\"\
+        draft\"] or not {path.name for path in assets}.issubset(\n            {item[\"name\"] for item in final[\"assets\"\
+        ]}\n        ):\n            raise RuntimeError(\n                \"GitHub release readback is incomplete; reconcile\
+        \ before retry\"\n            )\n        print(f\"Verified complete GitHub release {tag}.\")\n\n    @classmethod\n\
+        \    def releases(cls) -> list[dict]:\n        \"\"\"Include older drafts and releases when reconciling an existing\
+        \ version.\"\"\"\n        pages = json.loads(\n            cls.gh(\n                \"api\",\n                f\"\
+        repos/{cls.REPO}/releases?per_page=100\",\n                \"--paginate\",\n                \"--slurp\",\n       \
+        \     )\n        )\n        return [release for page in pages for release in page]\n\n\nif __name__ == \"__main__\"\
+        :\n    if os.environ.get(\"GITHUB_RELEASE_VERIFY_ONLY\") == \"1\":\n        GitHubRelease.prepare(Path(\"release\"\
+        ))\n        print(\"Verified existing registry release, source tag and provenance.\")\n    else:\n        GitHubRelease.publish(Path(\"\
+        release\"))\n\nPY\n"
