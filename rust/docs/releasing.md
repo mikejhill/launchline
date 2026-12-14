@@ -101,6 +101,8 @@ The planner step **Resolve the release for this exact commit**
 
 Drafts with assets or versions already on the registry are never resumed; use
 the failure and retry steps instead.
+A full rerun of a run whose earlier attempt already built the release is refused:
+rerun only its failed jobs so publication reuses the attested artifact.
 A partial registry upload counts as already on the registry: rerun the original
 run's failed publish job rather than the repair workflow.
 

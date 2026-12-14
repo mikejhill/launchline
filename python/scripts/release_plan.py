@@ -121,8 +121,10 @@ def plan(
         return StrandedReleaseError(
             f"Release {tag} is unpublished and belongs to commit {source}, before "
             f"this run's commit. Rerun the '{workflow}' run for {source} to "
-            "publish it; it resumes the existing draft. Once it succeeds, rerun "
-            "this run too."
+            "publish it; it resumes the existing draft (if that commit predates "
+            "this planner, follow the release runbook's legacy recovery instead). "
+            "Once the version is on the registry and its GitHub release is "
+            "public, not merely after a green run, rerun this run too."
         )
 
     push = env["GITHUB_EVENT_NAME"] == "push"
@@ -223,11 +225,29 @@ def plan(
             )
             if json.loads(base64.b64decode(manifest["content"]))[package] != version:
                 raise ValueError(f"Commit {source} was not reviewed as {version}")
+            built_before(api, env, tag)
             print(f"::notice::Resuming unpublished draft {tag} for this commit.")
             built = owned(version, source, changelog(api, package, source, version))
         elif relation(api, source, head) == "ancestor":
             raise stranded(tag, source)
     return built or skip
+
+
+def built_before(api: Api, env: dict[str, str], tag: str) -> None:
+    """Refuse a full rerun after an earlier attempt of this run already built."""
+    for attempt in range(1, int(env["GITHUB_RUN_ATTEMPT"])):
+        jobs = api(
+            f"actions/runs/{env['GITHUB_RUN_ID']}/attempts/{attempt}/jobs?per_page=100"
+        )["jobs"]
+        if any(
+            job["name"] == env["BUILD_JOB"] and job["conclusion"] == "success"
+            for job in jobs
+        ):
+            raise StrandedReleaseError(
+                f"Attempt {attempt} of this run already built and attested {tag}. "
+                "Rerun only the failed jobs of this run so publication reuses that "
+                "artifact; do not rerun all jobs."
+            )
 
 
 def superseded(release: dict[str, Any]) -> bool:

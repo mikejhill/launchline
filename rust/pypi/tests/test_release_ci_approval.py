@@ -29,6 +29,7 @@ def test_release_app_is_required_and_ci_remains_read_only() -> None:
     assert workflow["env"]["RELEASE_IDENTITY"] == "app"
     planner = workflow["jobs"]["release-please"]
     assert planner["permissions"] == {
+        "actions": "read",
         "contents": "write",
         "pull-requests": "write",
     }

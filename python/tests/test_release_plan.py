@@ -66,6 +66,7 @@ def api_for(
     older: int = 0,
     reviewed: dict[str, str] | None = None,
     merges: tuple[str, ...] = (R, S),
+    built_attempts: tuple[int, ...] = (),
 ) -> tuple[Callable[[str], Any], list[str]]:
     """A fake GitHub API over the linear history A -> R -> N -> S."""
     calls: list[str] = []
@@ -108,6 +109,10 @@ def api_for(
             return {"content": base64.b64encode(content).decode()}
         if path.startswith(f"contents/{PACKAGE}/CHANGELOG.md?ref="):
             return {"content": base64.b64encode(CHANGELOG.encode()).decode()}
+        if path.startswith("actions/runs/77/attempts/"):
+            attempt = int(path.split("/")[4])
+            conclusion = "success" if attempt in built_attempts else "cancelled"
+            return {"jobs": [{"name": "Build", "conclusion": conclusion}]}
         if path.startswith("releases?per_page=100&page="):
             page = int(path.rsplit("=", 1)[1])
             return listing[(page - 1) * 100 : page * 100]
@@ -130,6 +135,9 @@ def env(
         "WORKFLOW": "Release",
         "RELEASE_BRANCH": BRANCH,
         "RELEASE_APP_ID": "365712306",
+        "GITHUB_RUN_ID": "77",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "BUILD_JOB": "Build",
         "GITHUB_REPOSITORY": "owner/launchline",
         "CREATED": "true" if created else "false",
         "VERSION": created or "",
@@ -183,6 +191,23 @@ def test_rerun_resumes_its_draft_with_the_reviewed_changelog() -> None:
     api, calls = api_for(release())
     assert plan(env(R), api, absent) == built("0.5.1", R, NOTES)
     assert f"contents/{PACKAGE}/CHANGELOG.md?ref={R}" in calls
+
+
+def test_rerun_after_cancelled_attempt_resumes() -> None:
+    """Attempt 1 never built (cancelled while pending): attempt 2 builds."""
+    api, _ = api_for(release())
+    run_env = env(R)
+    run_env["GITHUB_RUN_ATTEMPT"] = "2"
+    assert plan(run_env, api, absent)["release_created"] == "true"
+
+
+def test_full_rerun_after_an_attempt_built_is_refused() -> None:
+    """Publication failed before upload: reuse the attested artifact instead."""
+    api, _ = api_for(release(), built_attempts=(1,))
+    run_env = env(R)
+    run_env["GITHUB_RUN_ATTEMPT"] = "2"
+    with pytest.raises(StrandedReleaseError, match="Rerun only the failed jobs"):
+        plan(run_env, api, absent)
 
 
 def test_resume_finds_a_draft_beyond_the_first_page() -> None:
@@ -383,6 +408,8 @@ def test_workflow_planner_inlines_this_script_after_release_please() -> None:
     assert step["env"]["SOURCE"] == "${{ " + outputs + "sha'] }}"
     assert step["env"]["RELEASE_BRANCH"] == BRANCH
     assert step["env"]["RELEASE_APP_ID"] == "365712306"
+    build = workflow["jobs"]["build"]["name"]
+    assert step["env"]["BUILD_JOB"] == build
     assert planner["outputs"]["release_created"] == (
         "${{ steps.plan.outputs.release_created }}"
     )
