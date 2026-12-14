@@ -81,6 +81,18 @@ def relation(api: Api, source: str, head: str) -> str:
     raise ValueError(f"Release commit {source} has diverged from {head}")
 
 
+def releases(api: Api) -> list[dict[str, Any]]:
+    """Every release of the repository, both packages, across all pages."""
+    found: list[dict[str, Any]] = []
+    page = 1
+    while True:
+        batch = api(f"releases?per_page=100&page={page}")
+        found.extend(batch)
+        if len(batch) < 100:
+            return found
+        page += 1
+
+
 def plan(
     env: dict[str, str],
     api: Api,
@@ -114,7 +126,11 @@ def plan(
     if env["CREATED"] == "true":
         version = env["VERSION"]
         tag = prefix + version
-        source = api(f"commits/{tag}")["sha"]
+        source = env["SOURCE"]
+        if not SHA.fullmatch(source):
+            raise ValueError("release-please reported no exact release commit")
+        if api(f"commits/{tag}")["sha"] != source:
+            raise ValueError(f"Tag {tag} does not match release-please's commit")
         if source == head:
             return owned(version, source, env.get("BODY", ""))
         if relation(api, source, head) == "ancestor":
@@ -123,14 +139,14 @@ def plan(
             f"::notice::Drafted {tag} for later commit {source}; that commit's "
             "run builds and publishes it."
         )
-        return skip
+        # A rerun of an earlier release commit may still own its own draft.
 
     manifest = api(f"contents/{package}/.release-please-manifest.json?ref={head}")
     version = json.loads(base64.b64decode(manifest["content"]))[package]
     tag = prefix + version
     drafts = [
         release
-        for release in api("releases?per_page=100")
+        for release in releases(api)
         if release["tag_name"] == tag and release["draft"]
     ]
     if len(drafts) != 1:
@@ -151,6 +167,12 @@ def plan(
     if api(f"commits/{tag}")["sha"] != source:
         raise ValueError(f"Tag {tag} does not match its draft's commit")
     if source == head:
+        if env["GITHUB_EVENT_NAME"] != "push":
+            print(
+                f"::notice::Draft {tag} is unpublished; rerun the original push "
+                f"run of '{workflow}' for {source} to publish it."
+            )
+            return skip
         print(f"::notice::Resuming unpublished draft {tag} for this commit.")
         return owned(version, source, draft.get("body") or "")
     if relation(api, source, head) == "ancestor":

@@ -163,6 +163,16 @@ The planner step **Resolve the release for this exact commit**
 Drafts with assets or versions already on the registry are never resumed; use
 the failure and retry steps instead.
 
+Only a push run resumes a draft: a manual dispatch at the release commit leaves
+it, because the GitHub release writer accepts only the original push run.
+
+GitHub reruns use the workflow file from the run's own commit. A release
+stranded on a commit that predates this planner reruns the old planner, which
+skips the existing draft. Recover those by hand: confirm the draft has no assets
+and the tag points at the release merge, delete only the draft (keep the tag),
+relabel the release PR from `autorelease: tagged` to `autorelease: pending`,
+then rerun the release merge's push run.
+
 ## Validation and existing releases
 
 Run `uv run poe check-fast`, then `uv run poe check` and the existing release gate.

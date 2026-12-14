@@ -35,6 +35,7 @@ def api_for(
     tag_sha: str | None = R,
     draft: dict[str, Any] | None = None,
     manifest: str = "0.5.1",
+    older: int = 1,
 ) -> tuple[Callable[[str], Any], list[str]]:
     """A fake GitHub API over the linear history A -> R -> N."""
     calls: list[str] = []
@@ -53,9 +54,11 @@ def api_for(
         if path.startswith(f"contents/{PACKAGE}/.release-please-manifest.json?ref="):
             content = json.dumps({PACKAGE: manifest}).encode()
             return {"content": base64.b64encode(content).decode()}
-        if path == "releases?per_page=100":
-            published = {"tag_name": PREFIX + "0.5.0", "draft": False, "assets": [1]}
-            return [published] + ([draft] if draft else [])
+        if path.startswith("releases?per_page=100&page="):
+            page = int(path.rsplit("=", 1)[1])
+            published = {"tag_name": PREFIX + "0.4.0", "draft": False, "assets": [1]}
+            listing = [published] * older + ([draft] if draft else [])
+            return listing[(page - 1) * 100 : page * 100]
         raise AssertionError(path)
 
     return api, calls
@@ -71,6 +74,8 @@ def env(head: str, *, created: bool) -> dict[str, str]:
         "WORKFLOW": "Release",
         "CREATED": "true" if created else "false",
         "VERSION": "0.5.1" if created else "",
+        "SOURCE": R if created else "",
+        "GITHUB_EVENT_NAME": "push",
         "BODY": "notes",
     }
 
@@ -131,6 +136,42 @@ def test_rerun_of_the_release_commit_resumes_its_unpublished_draft() -> None:
     }
 
 
+def test_resume_finds_a_draft_beyond_the_first_page() -> None:
+    """Both packages share the releases list, so search every page."""
+    api, calls = api_for(draft=draft(), older=150)
+    assert plan(env(R, created=False), api, absent)["release_created"] == "true"
+    assert "releases?per_page=100&page=2" in calls
+
+
+def test_manual_dispatch_never_resumes_a_draft(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Only the push run passes the release writer's provenance check."""
+    api, _ = api_for(draft=draft())
+    run_env = env(R, created=False)
+    run_env["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+    assert plan(run_env, api, absent) == {"release_created": "false"}
+    assert "rerun the original push run" in capsys.readouterr().out
+
+
+def test_rerun_resumes_its_own_draft_after_a_later_release_is_created() -> None:
+    """R's rerun creating N's release still resumes R's own draft."""
+    later = PREFIX + "0.5.2"
+
+    def api(path: str) -> Any:  # noqa: ANN401
+        if path == f"commits/{later}":
+            return {"sha": N}
+        return inner(path)
+
+    inner, _ = api_for(draft=draft())
+    run_env = env(R, created=True)
+    run_env.update(VERSION="0.5.2", SOURCE=N)
+    outputs = plan(run_env, api, absent)
+    assert outputs["release_created"] == "true"
+    assert outputs["tag_name"] == TAG
+    assert outputs["sha"] == R
+
+
 def test_later_commit_fails_on_an_earlier_unpublished_draft() -> None:
     """N's run after R's pending run was replaced: loud, with the run to rerun."""
     api, _ = api_for(draft=draft())
@@ -171,6 +212,7 @@ def test_published_release_needs_no_registry_or_compare_reads() -> None:
         ("short-target", "no exact target"),
         ("bad-version", "Invalid reviewed release version"),
         ("bad-head", "Invalid run commit"),
+        ("source-mismatch", "does not match release-please's commit"),
     ],
 )
 def test_inconsistent_state_fails_closed(case: str, message: str) -> None:
@@ -190,6 +232,9 @@ def test_inconsistent_state_fails_closed(case: str, message: str) -> None:
         run_env["VERSION"] = "0.5"
     if case == "bad-head":
         run_env["GITHUB_SHA"] = "HEAD"
+    if case == "source-mismatch":
+        run_env = env(R, created=True)
+        run_env["SOURCE"] = A
     api, _ = api_for(draft=release, tag_sha=tag_sha)
     if case == "bad-version":
         api, _ = api_for(tag_sha=R)
@@ -249,6 +294,9 @@ def test_workflow_planner_inlines_this_script_after_release_please() -> None:
     assert step["env"]["GH_TOKEN"] == "${{ github.token }}"
     assert step["env"]["CREATED"] == (
         f"${{{{ steps.release.outputs['{PACKAGE}--release_created'] }}}}"
+    )
+    assert (
+        step["env"]["SOURCE"] == f"${{{{ steps.release.outputs['{PACKAGE}--sha'] }}}}"
     )
     assert planner["outputs"]["release_created"] == (
         "${{ steps.plan.outputs.release_created }}"
