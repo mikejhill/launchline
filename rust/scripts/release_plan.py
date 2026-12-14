@@ -204,6 +204,16 @@ def plan(
             if not push:
                 dispatched(tag, source)
                 continue
+            merged = [
+                pull
+                for pull in api(f"commits/{source}/pulls")
+                if pull["merge_commit_sha"] == source
+                and pull["base"]["ref"] == "main"
+                and pull["head"]["ref"] == env["RELEASE_BRANCH"]
+                and pull.get("merged_at")
+            ]
+            if len(merged) != 1:
+                raise ValueError(f"Commit {source} is not a {package} release PR merge")
             manifest = api(
                 f"contents/{package}/.release-please-manifest.json?ref={source}"
             )

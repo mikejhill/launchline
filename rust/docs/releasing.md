@@ -89,7 +89,8 @@ The planner step **Resolve the release for this exact commit**
 
 - A release drafted for a later commit is left to that commit's run (notice).
 - A run resumes an unpublished draft whose commit is its own commit: no assets,
-  version absent from the registry, tag matching the draft's commit.
+  version absent from the registry, tag matching the draft's commit, and that
+  commit is the merge of this package's release PR with the draft's version.
 - A run fails while any unpublished draft newer than the package's latest
   published release belongs to an earlier commit, including when a later release
   PR has merged since. The error names the commit whose
@@ -112,8 +113,10 @@ leaves the draft, because the GitHub release writer accepts only the original pu
 GitHub reruns use the workflow file from the run's own commit. A release
 stranded on a commit that predates this planner reruns the old planner, which
 skips the existing draft. Recover those by hand: confirm the draft has no assets,
-the tag points at the release merge, and the version is absent from crates.io (if it
-is present, use the repair workflow; if the lookup fails, stop). Then delete only
+the tag points at the release merge, and the version is absent from crates.io (if any file of
+the version is present, stop: rerun the original run's failed publish job for a
+partial upload, and use the repair workflow only for a verified complete upload;
+if the lookup fails, stop). Then delete only
 the draft (keep the tag),
 relabel the release PR from `autorelease: tagged` to `autorelease: pending`,
 then rerun the release merge's push run.

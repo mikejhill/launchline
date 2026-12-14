@@ -27,6 +27,9 @@ plan = MODULE["plan"]
 StrandedReleaseError = MODULE["StrandedReleaseError"]
 PREFIX = {"python": "v", "rust": "rust-v"}[PACKAGE]
 OTHER = {"python": "rust-v", "rust": "v"}[PACKAGE]
+BRANCH = "release-please--branches--main--components--" + (
+    "launchline" if PACKAGE == "python" else "rust"
+)
 TAG, LATER = PREFIX + "0.5.1", PREFIX + "0.5.2"
 A, R, N, S = "a" * 40, "b" * 40, "c" * 40, "d" * 40
 ORDER = [A, R, N, S]
@@ -62,6 +65,7 @@ def api_for(
     tags: dict[str, str] | None = None,
     older: int = 0,
     reviewed: dict[str, str] | None = None,
+    merges: tuple[str, ...] = (R, S),
 ) -> tuple[Callable[[str], Any], list[str]]:
     """A fake GitHub API over the linear history A -> R -> N -> S."""
     calls: list[str] = []
@@ -75,6 +79,18 @@ def api_for(
 
     def api(path: str) -> Any:
         calls.append(path)
+        if path.startswith("commits/") and path.endswith("/pulls"):
+            sha = path.split("/")[1]
+            if sha not in merges:
+                return []
+            return [
+                {
+                    "merge_commit_sha": sha,
+                    "merged_at": "2026-12-14T03:19:02Z",
+                    "base": {"ref": "main"},
+                    "head": {"ref": BRANCH},
+                }
+            ]
         if path.startswith("commits/"):
             return {"sha": tag_shas[path.removeprefix("commits/")]}
         if path.startswith("compare/"):
@@ -111,6 +127,7 @@ def env(
         "TAG_PREFIX": PREFIX,
         "REGISTRY": "pypi" if PACKAGE == "python" else "crates",
         "WORKFLOW": "Release",
+        "RELEASE_BRANCH": BRANCH,
         "CREATED": "true" if created else "false",
         "VERSION": created or "",
         "SOURCE": sources[created] if created else "",
@@ -252,6 +269,7 @@ def test_drafts_older_than_the_latest_publication_are_ignored() -> None:
         ("source-mismatch", "does not match release-please's commit"),
         ("no-changelog", "No reviewed changelog entry"),
         ("unreviewed-version", "was not reviewed as 0.5.1"),
+        ("not-release-merge", "is not a"),
     ],
 )
 def test_inconsistent_state_fails_closed(case: str, message: str) -> None:
@@ -281,7 +299,13 @@ def test_inconsistent_state_fails_closed(case: str, message: str) -> None:
         reviewed[R] = "0.5.3"
     if case == "unreviewed-version":
         reviewed[R] = "0.5.2"
-    api, _ = api_for(*drafts, tags=tags, reviewed=reviewed)
+    merges = (R, S)
+    if case == "not-release-merge":
+        # Tag, draft and run agree on N, which inherited R's manifest.
+        drafts = [release(target=N)]
+        run_env = env(N)
+        merges = (R,)
+    api, _ = api_for(*drafts, tags=tags, reviewed=reviewed, merges=merges)
     with pytest.raises(ValueError, match=message):
         plan(run_env, api, absent)
 
@@ -338,6 +362,7 @@ def test_workflow_planner_inlines_this_script_after_release_please() -> None:
     assert step["env"]["GH_TOKEN"] == "${{ github.token }}"
     assert step["env"]["CREATED"] == "${{ " + outputs + "release_created'] }}"
     assert step["env"]["SOURCE"] == "${{ " + outputs + "sha'] }}"
+    assert step["env"]["RELEASE_BRANCH"] == BRANCH
     assert planner["outputs"]["release_created"] == (
         "${{ steps.plan.outputs.release_created }}"
     )
