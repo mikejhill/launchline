@@ -316,14 +316,16 @@ class TestReleaseArchitecture:
         )
         assert action["with"]["token"] == "${{ steps.app-token.outputs.token }}"
         assert len(job["steps"]) == 4
-        assert "actions" not in job["permissions"]
+        # Read-only: the planner checks earlier attempts of its own run.
+        assert job["permissions"].get("actions", "read") == "read"
         assert workflow["permissions"] == {"contents": "read"}
         assert "force-patch" not in content
         check_auto_merge_workflow(root.parent, content)
         assert "gh pr review" not in content
         assert "/approve" not in content
         assert "gh workflow run" not in content
-        assert 'test "$actual" = "$GITHUB_SHA"' in job["steps"][3]["run"]
+        assert job["steps"][3]["id"] == "plan"
+        assert "if source == head:" in job["steps"][3]["run"]
         manifest = json.loads((root / ".release-please-manifest.json").read_text())
         assert set(manifest) == {"python"}
         assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", manifest["python"])

@@ -77,6 +77,56 @@ do not rebuild existing versions. Uncertain writes stop without automatic retrie
 inspect the specific draft/release and rerun reconciliation to reuse matching
 bytes. A failed package publication leaves the GitHub Release draft.
 
+### Stranded release (concurrent push)
+
+release-please reads `main` at its current head, not at the commit that started
+the run, and a newer pending run replaces an older pending one in the release
+concurrency group. A push landing seconds after a release PR merge can therefore
+make an older run draft the release, or cancel the release merge's own run.
+
+The planner step **Resolve the release for this exact commit**
+(`scripts/release_plan.py`) keeps the exact-source rule and handles this:
+
+- A release drafted for a later commit is left to that commit's run (notice).
+- A run resumes an unpublished draft whose commit is its own commit: no assets,
+  version absent from the registry, tag matching the draft's commit, and that
+  commit is the merge of the release App's own release PR for this package, in
+  this repository, with the draft's version.
+- A run fails while any unpublished draft newer than the package's latest
+  published release belongs to an earlier commit, including when a later release
+  PR has merged since. The error names the commit whose
+  **Rust release** run to rerun. Rerun that run; it resumes the draft, takes the notes
+  from that commit's changelog, and builds exactly that commit. Once it succeeds,
+  rerun the run that failed, so its own release and release auto-merge proceed.
+
+Drafts with assets or versions already on the registry are never resumed; use
+the failure and retry steps instead.
+A full rerun of a run whose earlier attempt already built the release is refused:
+rerun only its failed jobs so publication reuses the attested artifact.
+A partial registry upload counts as already on the registry: rerun the original
+run's failed publish job rather than the repair workflow.
+
+A draft whose source cannot build blocks later releases until it is marked.
+Keep its tag and draft, and rename the draft to include "superseded" (for
+example `0.5.3 (unpublished; superseded by 0.5.4)`); the planner then ignores
+it, and the reviewed fix ships under the new version.
+
+Only a push run builds a release: a manual dispatch at the release commit
+leaves the draft, because the GitHub release writer accepts only the original push run.
+
+GitHub reruns use the workflow file from the run's own commit. A release
+stranded on a commit that predates this planner reruns the old planner, which
+skips the existing draft. Recover those by hand. First find the release merge's
+exact push run and confirm it can still be rerun (it exists and is under 30 days
+old); if not, do not touch the draft. Then confirm the draft has no assets,
+the tag points at the release merge, and the version is absent from crates.io (if any file of
+the version is present, stop: rerun the original run's failed publish job for a
+partial upload, and use the repair workflow only for a verified complete upload;
+if the lookup fails, stop). Then delete only
+the draft (keep the tag),
+relabel the release PR from `autorelease: tagged` to `autorelease: pending`,
+then rerun the release merge's push run.
+
 ## Validation
 
 Run the focused offline tests under pypi/tests, Ruff, Rust format/Clippy/tests and
