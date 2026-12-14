@@ -143,6 +143,26 @@ package publishing identity, builds nothing, and never creates or moves tags.
 Missing/expired original artifacts or unverifiable provenance are blockers;
 do not substitute rebuilt packages. Existing notes are preserved.
 
+### Stranded release (tag/merge mismatch)
+
+release-please reads `main` at its current head, not at the commit that started
+the run. If another push lands on `main` within seconds of a release PR merge, the
+older run can create the tag and draft, then fail closed with "Release tag does
+not match reviewed merge". The run for the release merge itself then sees an
+existing release and builds nothing. Avoid it by merging nothing else to `main`
+until the release run's planner job has finished.
+
+To recover without changing the tag or source:
+
+1. Confirm the tag points at the release PR's merge commit and the draft has no
+   assets. Nothing was built or published.
+2. Delete only the empty draft release. Keep the tag.
+3. Change the release PR's label from `autorelease: tagged` to
+   `autorelease: pending`.
+4. Rerun the release workflow run whose commit is the release PR's merge
+   commit. Its planner recreates the draft on the existing tag and passes the
+   exact-source check.
+
 ## Validation and existing releases
 
 Run `uv run poe check-fast`, then `uv run poe check` and the existing release gate.
