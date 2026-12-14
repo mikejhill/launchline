@@ -2,13 +2,13 @@
 
 Scenarios follow the 2026-12-14 incident: a Dependabot merge (A) landed two
 seconds before the release merge (R), whose pending run was then replaced by the
-next push (N). A's run drafted R's release; nothing published.
+next push (N). A's run drafted R's release; nothing published. S is a later
+release merge.
 """
 
 from __future__ import annotations
 
 import base64
-import json
 import runpy
 from collections.abc import Callable
 from pathlib import Path
@@ -25,69 +25,87 @@ MODULE = runpy.run_path(str(ROOT / "scripts/release_plan.py"))
 plan = MODULE["plan"]
 StrandedReleaseError = MODULE["StrandedReleaseError"]
 PREFIX = {"python": "v", "rust": "rust-v"}[PACKAGE]
-TAG = PREFIX + "0.5.1"
-A, R, N = "a" * 40, "b" * 40, "c" * 40
-ORDER = [A, R, N]
+OTHER = {"python": "rust-v", "rust": "v"}[PACKAGE]
+TAG, LATER = PREFIX + "0.5.1", PREFIX + "0.5.2"
+A, R, N, S = "a" * 40, "b" * 40, "c" * 40, "d" * 40
+ORDER = [A, R, N, S]
+NOTES = "## [0.5.1](https://example.invalid) (2026-12-14)\n\n### Bug Fixes\n\n* fix\n"
+CHANGELOG = (
+    f"# Changelog\n\n## [0.5.2](x) (2026-12-15)\n\n* later\n\n{NOTES}\n## 0.5.0\n"
+)
+
+
+def release(
+    tag: str = TAG,
+    target: str = R,
+    *,
+    draft: bool = True,
+    assets: list[Any] | None = None,
+) -> dict[str, Any]:
+    """A GitHub release entry."""
+    return {
+        "tag_name": tag,
+        "draft": draft,
+        "assets": assets or [],
+        "target_commitish": target,
+        "body": "edited after review",
+    }
+
+
+PUBLISHED = release(PREFIX + "0.5.0", A, draft=False, assets=[1])
 
 
 def api_for(
-    *,
-    tag_sha: str | None = R,
-    draft: dict[str, Any] | None = None,
-    manifest: str = "0.5.1",
-    older: int = 1,
+    *drafts: dict[str, Any],
+    tags: dict[str, str] | None = None,
+    older: int = 0,
 ) -> tuple[Callable[[str], Any], list[str]]:
-    """A fake GitHub API over the linear history A -> R -> N."""
+    """A fake GitHub API over the linear history A -> R -> N -> S."""
     calls: list[str] = []
+    tag_shas = {d["tag_name"]: d["target_commitish"] for d in drafts}
+    tag_shas.update(tags or {})
+    listing = (
+        [release(OTHER + "9.9.9", N)]
+        + [release(PREFIX + "0.1.0", A, draft=False, assets=[1])] * older
+        + [PUBLISHED, release(PREFIX + "0.4.2", A), *drafts]
+    )
 
     def api(path: str) -> Any:  # noqa: ANN401
         calls.append(path)
-        if path == f"commits/{TAG}":
-            assert tag_sha is not None
-            return {"sha": tag_sha}
+        if path.startswith("commits/"):
+            return {"sha": tag_shas[path.removeprefix("commits/")]}
         if path.startswith("compare/"):
             base, head = path.removeprefix("compare/").split("...")
             if base not in ORDER or head not in ORDER:
                 return {"status": "diverged"}
             delta = ORDER.index(head) - ORDER.index(base)
             return {"status": "ahead" if delta > 0 else "behind"}
-        if path.startswith(f"contents/{PACKAGE}/.release-please-manifest.json?ref="):
-            content = json.dumps({PACKAGE: manifest}).encode()
-            return {"content": base64.b64encode(content).decode()}
+        if path.startswith(f"contents/{PACKAGE}/CHANGELOG.md?ref="):
+            return {"content": base64.b64encode(CHANGELOG.encode()).decode()}
         if path.startswith("releases?per_page=100&page="):
             page = int(path.rsplit("=", 1)[1])
-            published = {"tag_name": PREFIX + "0.4.0", "draft": False, "assets": [1]}
-            listing = [published] * older + ([draft] if draft else [])
             return listing[(page - 1) * 100 : page * 100]
         raise AssertionError(path)
 
     return api, calls
 
 
-def env(head: str, *, created: bool) -> dict[str, str]:
-    """Planner environment for a run at ``head``."""
+def env(
+    head: str, *, created: str | None = None, event: str = "push"
+) -> dict[str, str]:
+    """Planner environment for a run at ``head``; ``created`` is the new version."""
+    sources = {"0.5.1": R, "0.5.2": S}
     return {
         "GITHUB_SHA": head,
+        "GITHUB_EVENT_NAME": event,
         "PACKAGE": PACKAGE,
         "TAG_PREFIX": PREFIX,
         "REGISTRY": "pypi" if PACKAGE == "python" else "crates",
         "WORKFLOW": "Release",
         "CREATED": "true" if created else "false",
-        "VERSION": "0.5.1" if created else "",
-        "SOURCE": R if created else "",
-        "GITHUB_EVENT_NAME": "push",
-        "BODY": "notes",
-    }
-
-
-def draft(target: str = R, *, assets: list[Any] | None = None) -> dict[str, Any]:
-    """The draft release-please created for R."""
-    return {
-        "tag_name": TAG,
-        "draft": True,
-        "assets": assets or [],
-        "target_commitish": target,
-        "body": "## 0.5.1\n\n* fix",
+        "VERSION": created or "",
+        "SOURCE": sources[created] if created else "",
+        "BODY": "release-please notes",
     }
 
 
@@ -96,111 +114,111 @@ def absent(_registry: str, _version: str) -> bool:
     return False
 
 
+def built(version: str, source: str, body: str) -> dict[str, str]:
+    """Expected outputs for a buildable release."""
+    return {
+        "release_created": "true",
+        "version": version,
+        "tag_name": PREFIX + version,
+        "sha": source,
+        "body": body,
+    }
+
+
 def test_created_release_for_this_commit_builds_it() -> None:
     """R's own run builds the release it created."""
-    api, _ = api_for()
-    assert plan(env(R, created=True), api, absent) == {
-        "release_created": "true",
-        "version": "0.5.1",
-        "tag_name": TAG,
-        "sha": R,
-        "body": "notes",
-    }
+    api, _ = api_for(release())
+    assert plan(env(R, created="0.5.1"), api, absent) == built(
+        "0.5.1", R, "release-please notes"
+    )
 
 
 def test_release_drafted_for_a_later_commit_is_left_to_that_run(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A's run must not fail or build; R's run (or its rerun) publishes."""
-    api, _ = api_for()
-    assert plan(env(A, created=True), api, absent) == {"release_created": "false"}
+    api, _ = api_for(release())
+    assert plan(env(A, created="0.5.1"), api, absent) == {"release_created": "false"}
     assert "that commit's run builds and publishes it" in capsys.readouterr().out
 
 
 def test_release_created_for_an_earlier_commit_names_the_run_to_rerun() -> None:
     """N created R's release after R's run was replaced: rerun R's run."""
-    api, _ = api_for()
+    api, _ = api_for(release())
     with pytest.raises(StrandedReleaseError, match=f"Rerun the 'Release' run for {R}"):
-        plan(env(N, created=True), api, absent)
+        plan(env(N, created="0.5.1"), api, absent)
 
 
-def test_rerun_of_the_release_commit_resumes_its_unpublished_draft() -> None:
-    """Rerunning R's run resumes the draft A's run created, at exact source."""
-    api, _ = api_for(draft=draft())
-    assert plan(env(R, created=False), api, absent) == {
-        "release_created": "true",
-        "version": "0.5.1",
-        "tag_name": TAG,
-        "sha": R,
-        "body": "## 0.5.1\n\n* fix",
-    }
+def test_rerun_resumes_its_draft_with_the_reviewed_changelog() -> None:
+    """Rerunning R's run resumes the draft at exact source, notes from R."""
+    api, calls = api_for(release())
+    assert plan(env(R), api, absent) == built("0.5.1", R, NOTES)
+    assert f"contents/{PACKAGE}/CHANGELOG.md?ref={R}" in calls
 
 
 def test_resume_finds_a_draft_beyond_the_first_page() -> None:
     """Both packages share the releases list, so search every page."""
-    api, calls = api_for(draft=draft(), older=150)
-    assert plan(env(R, created=False), api, absent)["release_created"] == "true"
+    api, calls = api_for(release(), older=150)
+    assert plan(env(R), api, absent)["release_created"] == "true"
     assert "releases?per_page=100&page=2" in calls
 
 
-def test_manual_dispatch_never_resumes_a_draft(
-    capsys: pytest.CaptureFixture[str],
+@pytest.mark.parametrize("created", [None, "0.5.1"])
+def test_manual_dispatch_never_builds(
+    created: str | None, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Only the push run passes the release writer's provenance check."""
-    api, _ = api_for(draft=draft())
-    run_env = env(R, created=False)
-    run_env["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+    api, _ = api_for(release())
+    run_env = env(R, created=created, event="workflow_dispatch")
     assert plan(run_env, api, absent) == {"release_created": "false"}
     assert "rerun the original push run" in capsys.readouterr().out
 
 
 def test_rerun_resumes_its_own_draft_after_a_later_release_is_created() -> None:
-    """R's rerun creating N's release still resumes R's own draft."""
-    later = PREFIX + "0.5.2"
-
-    def api(path: str) -> Any:  # noqa: ANN401
-        if path == f"commits/{later}":
-            return {"sha": N}
-        return inner(path)
-
-    inner, _ = api_for(draft=draft())
-    run_env = env(R, created=True)
-    run_env.update(VERSION="0.5.2", SOURCE=N)
-    outputs = plan(run_env, api, absent)
-    assert outputs["release_created"] == "true"
-    assert outputs["tag_name"] == TAG
-    assert outputs["sha"] == R
+    """R's rerun creating S's release still resumes R's own draft."""
+    api, _ = api_for(release(), release(LATER, S))
+    assert plan(env(R, created="0.5.2"), api, absent) == built("0.5.1", R, NOTES)
 
 
 def test_later_commit_fails_on_an_earlier_unpublished_draft() -> None:
     """N's run after R's pending run was replaced: loud, with the run to rerun."""
-    api, _ = api_for(draft=draft())
+    api, _ = api_for(release())
     with pytest.raises(StrandedReleaseError, match=R):
-        plan(env(N, created=False), api, absent)
+        plan(env(N), api, absent)
+
+
+def test_new_release_does_not_hide_an_older_stranded_draft() -> None:
+    """S's own release must not build while R's 0.5.1 is still stranded."""
+    api, _ = api_for(release(), release(LATER, S))
+    with pytest.raises(StrandedReleaseError, match=TAG):
+        plan(env(S, created="0.5.2"), api, absent)
+    with pytest.raises(StrandedReleaseError, match=TAG):
+        plan(env(S), api, absent)
 
 
 @pytest.mark.parametrize(
-    ("release", "registry_has"),
+    ("drafts", "registry_has"),
     [
-        (None, False),
-        (draft(assets=[{"name": "partial"}]), False),
-        (draft(), True),
-        (draft(target=N), False),
+        ((), False),
+        ((release(assets=[{"name": "partial"}]),), False),
+        ((release(),), True),
+        ((release(target=N),), False),
     ],
     ids=["no-draft", "partial-assets", "already-published", "later-draft"],
 )
-def test_nothing_to_resume(release: dict[str, Any] | None, registry_has: bool) -> None:
+def test_nothing_to_resume(
+    drafts: tuple[dict[str, Any], ...], registry_has: bool
+) -> None:
     """Missing, partial, published or later drafts are not resumed."""
-    tag_sha = release["target_commitish"] if release else None
-    api, _ = api_for(draft=release, tag_sha=tag_sha)
-    outputs = plan(env(R, created=False), api, lambda *_: registry_has)
+    api, _ = api_for(*drafts)
+    outputs = plan(env(R), api, lambda *_: registry_has)
     assert outputs == {"release_created": "false"}
 
 
-def test_published_release_needs_no_registry_or_compare_reads() -> None:
-    """Ordinary runs after a published release only read the manifest."""
-    api, calls = api_for(manifest="0.5.0")
-    assert plan(env(N, created=False), api, absent) == {"release_created": "false"}
+def test_drafts_older_than_the_latest_publication_are_ignored() -> None:
+    """Superseded drafts (0.4.2 here) never block or resume."""
+    api, calls = api_for()
+    assert plan(env(N), api, absent) == {"release_created": "false"}
     assert not any(call.startswith(("compare/", "commits/")) for call in calls)
 
 
@@ -213,36 +231,33 @@ def test_published_release_needs_no_registry_or_compare_reads() -> None:
         ("bad-version", "Invalid reviewed release version"),
         ("bad-head", "Invalid run commit"),
         ("source-mismatch", "does not match release-please's commit"),
+        ("no-changelog", "No reviewed changelog entry"),
     ],
 )
 def test_inconsistent_state_fails_closed(case: str, message: str) -> None:
     """Moved tags, diverged history and malformed values stop the planner."""
-    release = draft()
-    run_env = env(R, created=False)
-    tag_sha = R
+    drafts = [release()]
+    tags: dict[str, str] = {}
+    run_env = env(R)
     if case == "tag-moved":
-        tag_sha = N
+        tags[TAG] = N
     if case == "diverged":
-        release, tag_sha = draft(target="d" * 40), "d" * 40
-        run_env = env(N, created=False)
+        drafts = [release(target="e" * 40)]
+        run_env = env(N)
     if case == "short-target":
-        release = draft(target="main")
+        drafts = [release(target="main")]
     if case == "bad-version":
-        run_env = env(R, created=True)
+        tags[PREFIX + "0.5"] = R
+        run_env = env(R, created="0.5.1")
         run_env["VERSION"] = "0.5"
     if case == "bad-head":
         run_env["GITHUB_SHA"] = "HEAD"
     if case == "source-mismatch":
-        run_env = env(R, created=True)
+        run_env = env(R, created="0.5.1")
         run_env["SOURCE"] = A
-    api, _ = api_for(draft=release, tag_sha=tag_sha)
-    if case == "bad-version":
-        api, _ = api_for(tag_sha=R)
-
-        def tagged(path: str, inner: Callable[[str], Any] = api) -> Any:  # noqa: ANN401
-            return {"sha": R} if path.startswith("commits/") else inner(path)
-
-        api = tagged
+    if case == "no-changelog":
+        drafts = [release(PREFIX + "0.5.3", R)]
+    api, _ = api_for(*drafts, tags=tags)
     with pytest.raises(ValueError, match=message):
         plan(run_env, api, absent)
 
@@ -250,22 +265,26 @@ def test_inconsistent_state_fails_closed(case: str, message: str) -> None:
 def test_main_writes_multiline_outputs_and_fails_when_stranded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Outputs carry multiline notes; a stranded release fails the step."""
+    """Notes survive a delimiter-like line; a stranded release fails the step."""
     output = tmp_path / "output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-    api, _ = api_for(draft=draft())
+    api, _ = api_for(release())
     main = MODULE["main"]
-    globals_ = main.__globals__
-    monkeypatch.setitem(globals_, "github", api)
-    monkeypatch.setitem(globals_, "published", absent)
-    for key, value in env(R, created=False).items():
-        monkeypatch.setenv(key, value)
+    monkeypatch.setitem(main.__globals__, "github", api)
+    monkeypatch.setitem(main.__globals__, "published", absent)
+    run_env = env(R, created="0.5.1")
+    run_env["BODY"] = "line\nRELEASE_PLAN_EOF\nmore"
+    for name, value in run_env.items():
+        monkeypatch.setenv(name, value)
     main()
-    assert "body<<RELEASE_PLAN_EOF\n## 0.5.1\n\n* fix\nRELEASE_PLAN_EOF\n" in (
-        output.read_text()
-    )
-    assert "release_created=true\n" in output.read_text()
+    written = output.read_text()
+    assert "release_created=true\n" in written
+    opener = next(line for line in written.splitlines() if line.startswith("body<<"))
+    delimiter = opener.removeprefix("body<<")
+    assert delimiter not in run_env["BODY"]
+    assert f"{opener}\n{run_env['BODY']}\n{delimiter}\n" in written
     monkeypatch.setenv("GITHUB_SHA", N)
+    monkeypatch.setenv("CREATED", "false")
     with pytest.raises(SystemExit) as stopped:
         main()
     assert stopped.value.code == 1
@@ -288,18 +307,15 @@ def test_workflow_planner_inlines_this_script_after_release_please() -> None:
         + (ROOT / "scripts/release_plan.py").read_text(encoding="utf-8")
         + "\nPY\n"
     )
+    outputs = f"steps.release.outputs['{PACKAGE}--"
     assert step["env"]["PACKAGE"] == PACKAGE
     assert step["env"]["TAG_PREFIX"] == PREFIX
     assert step["env"]["WORKFLOW"] == workflow["name"]
     assert step["env"]["GH_TOKEN"] == "${{ github.token }}"
-    assert step["env"]["CREATED"] == (
-        f"${{{{ steps.release.outputs['{PACKAGE}--release_created'] }}}}"
-    )
-    assert (
-        step["env"]["SOURCE"] == f"${{{{ steps.release.outputs['{PACKAGE}--sha'] }}}}"
-    )
+    assert step["env"]["CREATED"] == "${{ " + outputs + "release_created'] }}"
+    assert step["env"]["SOURCE"] == "${{ " + outputs + "sha'] }}"
     assert planner["outputs"]["release_created"] == (
         "${{ steps.plan.outputs.release_created }}"
     )
     assert planner["outputs"]["version"] == "${{ steps.plan.outputs.version }}"
-    assert "steps.release.outputs" not in json.dumps(planner["outputs"])
+    assert "steps.release.outputs" not in str(planner["outputs"])

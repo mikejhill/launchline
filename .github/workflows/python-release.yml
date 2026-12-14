@@ -101,6 +101,7 @@ jobs:
         import json
         import os
         import re
+        import secrets
         import urllib.error
         import urllib.request
         from collections.abc import Callable
@@ -204,61 +205,107 @@ jobs:
                     "publish it; it resumes the existing draft."
                 )
 
+            push = env["GITHUB_EVENT_NAME"] == "push"
+
+            def dispatched(tag: str, source: str) -> dict[str, str]:
+                print(
+                    f"::notice::Draft {tag} is unpublished; rerun the original push "
+                    f"run of '{workflow}' for {source} to publish it."
+                )
+                return skip
+
+            built: dict[str, str] | None = None
+            created_tag = None
             if env["CREATED"] == "true":
                 version = env["VERSION"]
-                tag = prefix + version
+                created_tag = prefix + version
                 source = env["SOURCE"]
                 if not SHA.fullmatch(source):
                     raise ValueError("release-please reported no exact release commit")
-                if api(f"commits/{tag}")["sha"] != source:
-                    raise ValueError(f"Tag {tag} does not match release-please's commit")
-                if source == head:
-                    return owned(version, source, env.get("BODY", ""))
-                if relation(api, source, head) == "ancestor":
-                    raise stranded(tag, source)
-                print(
-                    f"::notice::Drafted {tag} for later commit {source}; that commit's "
-                    "run builds and publishes it."
-                )
-                # A rerun of an earlier release commit may still own its own draft.
-
-            manifest = api(f"contents/{package}/.release-please-manifest.json?ref={head}")
-            version = json.loads(base64.b64decode(manifest["content"]))[package]
-            tag = prefix + version
-            drafts = [
-                release
-                for release in releases(api)
-                if release["tag_name"] == tag and release["draft"]
-            ]
-            if len(drafts) != 1:
-                return skip
-            draft = drafts[0]
-            if draft["assets"]:
-                print(
-                    f"::notice::Draft {tag} already has assets; follow the release "
-                    "doc's failure and retry steps instead of resuming."
-                )
-                return skip
-            if registry_has(env["REGISTRY"], version):
-                print(f"::notice::{tag} is already on the registry; use the repair workflow.")
-                return skip
-            source = draft["target_commitish"]
-            if not SHA.fullmatch(source):
-                raise ValueError(f"Draft {tag} has no exact target commit")
-            if api(f"commits/{tag}")["sha"] != source:
-                raise ValueError(f"Tag {tag} does not match its draft's commit")
-            if source == head:
-                if env["GITHUB_EVENT_NAME"] != "push":
-                    print(
-                        f"::notice::Draft {tag} is unpublished; rerun the original push "
-                        f"run of '{workflow}' for {source} to publish it."
+                if api(f"commits/{created_tag}")["sha"] != source:
+                    raise ValueError(
+                        f"Tag {created_tag} does not match release-please's commit"
                     )
-                    return skip
-                print(f"::notice::Resuming unpublished draft {tag} for this commit.")
-                return owned(version, source, draft.get("body") or "")
-            if relation(api, source, head) == "ancestor":
-                raise stranded(tag, source)
-            return skip
+                if source == head:
+                    if push:
+                        built = owned(version, source, env.get("BODY", ""))
+                    else:
+                        dispatched(created_tag, source)
+                elif relation(api, source, head) == "ancestor":
+                    raise stranded(created_tag, source)
+                else:
+                    print(
+                        f"::notice::Drafted {created_tag} for later commit {source}; that "
+                        "commit's run builds and publishes it."
+                    )
+
+            tagged = re.compile(re.escape(prefix) + r"([0-9]+\.[0-9]+\.[0-9]+)")
+            listed = [
+                (release, key(match.group(1)))
+                for release in releases(api)
+                if (match := tagged.fullmatch(release["tag_name"]))
+            ]
+            published_keys = [k for release, k in listed if not release["draft"]]
+            floor = max(published_keys, default=(-1, -1, -1))
+            candidates = sorted(
+                (
+                    (k, release)
+                    for release, k in listed
+                    if release["draft"] and k > floor and release["tag_name"] != created_tag
+                ),
+                key=lambda item: item[0],
+            )
+            for _, draft in candidates:
+                tag = draft["tag_name"]
+                version = tag.removeprefix(prefix)
+                if draft["assets"]:
+                    print(
+                        f"::notice::Draft {tag} already has assets; follow the release "
+                        "doc's failure and retry steps instead of resuming."
+                    )
+                    continue
+                if registry_has(env["REGISTRY"], version):
+                    print(
+                        f"::notice::{tag} is already on the registry; use the repair workflow."
+                    )
+                    continue
+                source = draft["target_commitish"]
+                if not SHA.fullmatch(source):
+                    raise ValueError(f"Draft {tag} has no exact target commit")
+                if api(f"commits/{tag}")["sha"] != source:
+                    raise ValueError(f"Tag {tag} does not match its draft's commit")
+                if source == head:
+                    if built is not None:
+                        raise ValueError(f"Commit {head} owns two unpublished releases")
+                    if not push:
+                        dispatched(tag, source)
+                        continue
+                    print(f"::notice::Resuming unpublished draft {tag} for this commit.")
+                    built = owned(version, source, changelog(api, package, source, version))
+                elif relation(api, source, head) == "ancestor":
+                    raise stranded(tag, source)
+            return built or skip
+
+
+        def key(version: str) -> tuple[int, int, int]:
+            """Numeric sort key for an X.Y.Z version."""
+            major, minor, patch = (int(part) for part in version.split("."))
+            return major, minor, patch
+
+
+        def changelog(api: Api, package: str, source: str, version: str) -> str:
+            """The reviewed changelog entry for ``version`` at the tagged commit."""
+            content = api(f"contents/{package}/CHANGELOG.md?ref={source}")["content"]
+            lines = base64.b64decode(content).decode("utf-8").splitlines()
+            heading = re.compile(r"## \[?" + re.escape(version) + r"[\]( ]")
+            start = next((i for i, line in enumerate(lines) if heading.match(line)), None)
+            if start is None:
+                raise ValueError(f"No reviewed changelog entry for {version} at {source}")
+            end = next(
+                (i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")),
+                len(lines),
+            )
+            return "\n".join(lines[start:end]).strip() + "\n"
 
 
         def main() -> None:
@@ -269,13 +316,14 @@ jobs:
                 print(f"::error::{error}")
                 raise SystemExit(1) from None
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                for key, value in outputs.items():
-                    if "RELEASE_PLAN_EOF" in value:
-                        raise ValueError("Release notes contain the output delimiter")
-                    if "\n" in value:
-                        output.write(f"{key}<<RELEASE_PLAN_EOF\n{value}\nRELEASE_PLAN_EOF\n")
-                    else:
-                        output.write(f"{key}={value}\n")
+                for name, value in outputs.items():
+                    if "\n" not in value:
+                        output.write(f"{name}={value}\n")
+                        continue
+                    delimiter = f"RELEASE_PLAN_{secrets.token_hex(16)}"
+                    while delimiter in value:
+                        delimiter = f"RELEASE_PLAN_{secrets.token_hex(16)}"
+                    output.write(f"{name}<<{delimiter}\n{value}\n{delimiter}\n")
 
 
         if __name__ == "__main__":
