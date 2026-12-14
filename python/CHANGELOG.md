@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2](https://github.com/mikejhill/launchline/compare/v0.5.1...v0.5.2) (2026-12-14)
+
+
+### Fixed
+
+* **release:** ignore PyPI attestation sidecars in registry readback ([#34](https://github.com/mikejhill/launchline/issues/34)) ([a05cff5](https://github.com/mikejhill/launchline/commit/a05cff50cdd668b91660dc2b480039ebce8dd764))
+
 ## [0.5.1](https://github.com/mikejhill/launchline/compare/v0.5.0...v0.5.1) (2026-12-09)
 
 
