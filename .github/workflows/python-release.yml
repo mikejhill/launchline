@@ -283,7 +283,7 @@ jobs:
         python3 - <<'PY'
         import hashlib,json,os,pathlib,urllib.error,urllib.request
         version=os.environ['VERSION']
-        expected={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('release/dist').iterdir() if p.is_file()}
+        expected={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('release/dist').iterdir() if p.is_file() and not p.name.endswith('.attestation')}
         try:
             with urllib.request.urlopen('https://pypi.org/pypi/launchline/'+version+'/json',timeout=30) as response:
                 published=json.load(response)
@@ -309,7 +309,7 @@ jobs:
         python3 - <<'PY'
         import hashlib,json,os,pathlib,time,urllib.error,urllib.request
         version=os.environ['VERSION']
-        expected={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('release/dist').iterdir() if p.is_file()}
+        expected={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('release/dist').iterdir() if p.is_file() and not p.name.endswith('.attestation')}
         for attempt in range(12):
             try:
                 with urllib.request.urlopen('https://pypi.org/pypi/launchline/'+version+'/json',timeout=30) as response:

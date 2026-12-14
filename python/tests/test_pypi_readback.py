@@ -21,6 +21,7 @@ class TestPyPIReadback:
         ("scenario", "calls", "sleeps", "error"),
         [
             ("visible", 1, 0, None),
+            ("attested", 1, 0, None),
             ("delayed", 3, 2, None),
             ("absent", 12, 11, ValueError),
             ("partial", 12, 11, ValueError),
@@ -57,6 +58,11 @@ class TestPyPIReadback:
         distribution.mkdir(parents=True)
         (distribution / "fixture.whl").write_bytes(b"tested wheel")
         (distribution / "fixture.tar.gz").write_bytes(b"tested sdist")
+        if scenario == "attested":
+            # pypa/gh-action-pypi-publish writes these sidecars into dist/ before
+            # upload; PyPI never lists them under urls.
+            for name in ("fixture.whl", "fixture.tar.gz"):
+                (distribution / f"{name}.publish.attestation").write_text("{}")
         artifacts = [
             {"filename": name, "digests": {"sha256": hashlib.sha256(data).hexdigest()}}
             for name, data in (
