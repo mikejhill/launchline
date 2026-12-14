@@ -3,6 +3,14 @@
 Rust registry versions use reviewed version/changelog PRs. Earlier development
 snapshots remain in Git history; they were not the crates.io releases below.
 
+## [0.3.1](https://github.com/mikejhill/launchline/compare/rust-v0.3.0...rust-v0.3.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* address Codex review of the monorepo migration ([d4059f8](https://github.com/mikejhill/launchline/commit/d4059f8c68e048541eebb13c89fd4e6c8cabc08c))
+* **ci:** stop the terminal-test reaping race and gate the Rust release matrix ([#30](https://github.com/mikejhill/launchline/issues/30)) ([5e875ef](https://github.com/mikejhill/launchline/commit/5e875ef589b697e23e4e111fe92cb290bdab1b6e))
+
 ## [0.3.0](https://github.com/mikejhill/launchline-rust/compare/v0.2.2...v0.3.0) (2026-12-06)
 
 
