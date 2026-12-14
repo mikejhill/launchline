@@ -45,7 +45,10 @@ def test_release_app_is_required_and_ci_remains_read_only() -> None:
     release = planner["steps"][2]
     assert release["id"] == "release"
     assert release["with"]["token"] == "${{ steps.app-token.outputs.token }}"
-    assert len(planner["steps"]) == 3
+    plan = planner["steps"][3]
+    assert plan["id"] == "plan"
+    assert plan["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert len(planner["steps"]) == 4
     assert "/approve" not in content and "gh workflow run" not in content
     assert "merge" not in gate["run"] and "/reviews" not in gate["run"]
 

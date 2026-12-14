@@ -77,25 +77,25 @@ do not rebuild existing versions. Uncertain writes stop without automatic retrie
 inspect the specific draft/release and rerun reconciliation to reuse matching
 bytes. A failed package publication leaves the GitHub Release draft.
 
-### Stranded release (tag/merge mismatch)
+### Stranded release (concurrent push)
 
 release-please reads `main` at its current head, not at the commit that started
-the run. If another push lands on `main` within seconds of a release PR merge, the
-older run can create the tag and draft, then fail closed in its Target job with
-"Reviewed release source differs from this main commit". The run for the release merge itself then sees an
-existing release and builds nothing. Avoid it by merging nothing else to `main`
-until the release run's planner job has finished.
+the run, and a newer pending run replaces an older pending one in the release
+concurrency group. A push landing seconds after a release PR merge can therefore
+make an older run draft the release, or cancel the release merge's own run.
 
-To recover without changing the tag or source:
+The planner step **Resolve the release for this exact commit**
+(`scripts/release_plan.py`) keeps the exact-source rule and handles this:
 
-1. Confirm the tag points at the release PR's merge commit and the draft has no
-   assets. Nothing was built or published.
-2. Delete only the empty draft release. Keep the tag.
-3. Change the release PR's label from `autorelease: tagged` to
-   `autorelease: pending`.
-4. Rerun the release workflow run whose commit is the release PR's merge
-   commit. Its planner recreates the draft on the existing tag and passes the
-   exact-source check.
+- A release drafted for a later commit is left to that commit's run (notice).
+- A run resumes an unpublished draft whose commit is its own commit: no assets,
+  version absent from the registry, tag matching the draft's commit.
+- A run on a newer commit fails with an error that names the commit whose
+  **Rust release** run to rerun. Rerun that run; it resumes the draft and builds
+  exactly that commit.
+
+Drafts with assets or versions already on the registry are never resumed; use
+the failure and retry steps instead.
 
 ## Validation
 

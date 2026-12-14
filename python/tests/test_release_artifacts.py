@@ -323,7 +323,8 @@ class TestReleaseArchitecture:
         assert "gh pr review" not in content
         assert "/approve" not in content
         assert "gh workflow run" not in content
-        assert 'test "$actual" = "$GITHUB_SHA"' in job["steps"][3]["run"]
+        assert job["steps"][3]["id"] == "plan"
+        assert "if source == head:" in job["steps"][3]["run"]
         manifest = json.loads((root / ".release-please-manifest.json").read_text())
         assert set(manifest) == {"python"}
         assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", manifest["python"])
