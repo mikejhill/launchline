@@ -3,6 +3,13 @@
 Rust registry versions use reviewed version/changelog PRs. Earlier development
 snapshots remain in Git history; they were not the crates.io releases below.
 
+## [0.3.2](https://github.com/mikejhill/launchline/compare/rust-v0.3.1...rust-v0.3.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **release:** resume releases stranded by a concurrent push to main ([#36](https://github.com/mikejhill/launchline/issues/36)) ([a19e247](https://github.com/mikejhill/launchline/commit/a19e2478e1024fc49886fa7bd61e2914dbff8f35))
+
 ## [0.3.1](https://github.com/mikejhill/launchline/compare/rust-v0.3.0...rust-v0.3.1) (2026-12-09)
 
 
