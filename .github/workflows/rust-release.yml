@@ -257,7 +257,10 @@ jobs:
                 (
                     (k, release)
                     for release, k in listed
-                    if release["draft"] and k > floor and release["tag_name"] != created_tag
+                    if release["draft"]
+                    and k > floor
+                    and release["tag_name"] != created_tag
+                    and not superseded(release)
                 ),
                 key=lambda item: item[0],
             )
@@ -272,7 +275,9 @@ jobs:
                     continue
                 if registry_has(env["REGISTRY"], version):
                     print(
-                        f"::notice::{tag} is already on the registry; use the repair workflow."
+                        f"::notice::{tag} is already on the registry. Rerun the original "
+                        "run's failed publish job if the upload may be partial; use the "
+                        "repair workflow only once every distribution is published."
                     )
                     continue
                 source = draft["target_commitish"]
@@ -286,11 +291,21 @@ jobs:
                     if not push:
                         dispatched(tag, source)
                         continue
+                    manifest = api(
+                        f"contents/{package}/.release-please-manifest.json?ref={source}"
+                    )
+                    if json.loads(base64.b64decode(manifest["content"]))[package] != version:
+                        raise ValueError(f"Commit {source} was not reviewed as {version}")
                     print(f"::notice::Resuming unpublished draft {tag} for this commit.")
                     built = owned(version, source, changelog(api, package, source, version))
                 elif relation(api, source, head) == "ancestor":
                     raise stranded(tag, source)
             return built or skip
+
+
+        def superseded(release: dict[str, Any]) -> bool:
+            """A failed draft a reviewed fix replaced; its name records that by hand."""
+            return "superseded" in (release.get("name") or "").lower()
 
 
         def key(version: str) -> tuple[int, int, int]:

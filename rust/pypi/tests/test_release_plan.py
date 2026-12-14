@@ -9,6 +9,7 @@ release merge.
 from __future__ import annotations
 
 import base64
+import json
 import runpy
 from collections.abc import Callable
 from pathlib import Path
@@ -48,6 +49,7 @@ def release(
         "draft": draft,
         "assets": assets or [],
         "target_commitish": target,
+        "name": tag,
         "body": "edited after review",
     }
 
@@ -59,6 +61,7 @@ def api_for(
     *drafts: dict[str, Any],
     tags: dict[str, str] | None = None,
     older: int = 0,
+    reviewed: dict[str, str] | None = None,
 ) -> tuple[Callable[[str], Any], list[str]]:
     """A fake GitHub API over the linear history A -> R -> N -> S."""
     calls: list[str] = []
@@ -80,6 +83,12 @@ def api_for(
                 return {"status": "diverged"}
             delta = ORDER.index(head) - ORDER.index(base)
             return {"status": "ahead" if delta > 0 else "behind"}
+        if path.startswith(f"contents/{PACKAGE}/.release-please-manifest.json?ref="):
+            sha = path.rsplit("=", 1)[1]
+            versions = {A: "0.5.0", R: "0.5.1", N: "0.5.1", S: "0.5.2"}
+            versions.update(reviewed or {})
+            content = json.dumps({PACKAGE: versions[sha]}).encode()
+            return {"content": base64.b64encode(content).decode()}
         if path.startswith(f"contents/{PACKAGE}/CHANGELOG.md?ref="):
             return {"content": base64.b64encode(CHANGELOG.encode()).decode()}
         if path.startswith("releases?per_page=100&page="):
@@ -215,6 +224,16 @@ def test_nothing_to_resume(
     assert outputs == {"release_created": "false"}
 
 
+def test_a_draft_marked_superseded_does_not_block_the_fix_release() -> None:
+    """A source-defect draft, renamed superseded, lets the fix release build."""
+    failed = release()
+    failed["name"] = f"{TAG} (unpublished; superseded by {LATER})"
+    api, _ = api_for(failed, release(LATER, S))
+    assert plan(env(S, created="0.5.2"), api, absent) == built(
+        "0.5.2", S, "release-please notes"
+    )
+
+
 def test_drafts_older_than_the_latest_publication_are_ignored() -> None:
     """Superseded drafts (0.4.2 here) never block or resume."""
     api, calls = api_for()
@@ -232,6 +251,7 @@ def test_drafts_older_than_the_latest_publication_are_ignored() -> None:
         ("bad-head", "Invalid run commit"),
         ("source-mismatch", "does not match release-please's commit"),
         ("no-changelog", "No reviewed changelog entry"),
+        ("unreviewed-version", "was not reviewed as 0.5.1"),
     ],
 )
 def test_inconsistent_state_fails_closed(case: str, message: str) -> None:
@@ -255,9 +275,13 @@ def test_inconsistent_state_fails_closed(case: str, message: str) -> None:
     if case == "source-mismatch":
         run_env = env(R, created="0.5.1")
         run_env["SOURCE"] = A
+    reviewed: dict[str, str] = {}
     if case == "no-changelog":
         drafts = [release(PREFIX + "0.5.3", R)]
-    api, _ = api_for(*drafts, tags=tags)
+        reviewed[R] = "0.5.3"
+    if case == "unreviewed-version":
+        reviewed[R] = "0.5.2"
+    api, _ = api_for(*drafts, tags=tags, reviewed=reviewed)
     with pytest.raises(ValueError, match=message):
         plan(run_env, api, absent)
 

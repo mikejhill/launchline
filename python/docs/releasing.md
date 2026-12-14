@@ -164,6 +164,13 @@ The planner step **Resolve the release for this exact commit**
 
 Drafts with assets or versions already on the registry are never resumed; use
 the failure and retry steps instead.
+A partial registry upload counts as already on the registry: rerun the original
+run's failed publish job rather than the repair workflow.
+
+A draft whose source cannot build blocks later releases until it is marked.
+Keep its tag and draft, and rename the draft to include "superseded" (for
+example `0.5.3 (unpublished; superseded by 0.5.4)`); the planner then ignores
+it, and the reviewed fix ships under the new version.
 
 Only a push run builds a release: a manual dispatch at the release commit
 leaves the draft, because the GitHub release writer accepts only the original push run.
