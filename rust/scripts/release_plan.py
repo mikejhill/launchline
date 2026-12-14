@@ -121,7 +121,8 @@ def plan(
         return StrandedReleaseError(
             f"Release {tag} is unpublished and belongs to commit {source}, before "
             f"this run's commit. Rerun the '{workflow}' run for {source} to "
-            "publish it; it resumes the existing draft."
+            "publish it; it resumes the existing draft. Once it succeeds, rerun "
+            "this run too."
         )
 
     push = env["GITHUB_EVENT_NAME"] == "push"
@@ -210,6 +211,9 @@ def plan(
                 if pull["merge_commit_sha"] == source
                 and pull["base"]["ref"] == "main"
                 and pull["head"]["ref"] == env["RELEASE_BRANCH"]
+                and (pull["head"].get("repo") or {}).get("full_name")
+                == env["GITHUB_REPOSITORY"]
+                and str(pull["user"]["id"]) == env["RELEASE_APP_ID"]
                 and pull.get("merged_at")
             ]
             if len(merged) != 1:

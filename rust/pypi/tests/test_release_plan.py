@@ -88,7 +88,8 @@ def api_for(
                     "merge_commit_sha": sha,
                     "merged_at": "2026-12-14T03:19:02Z",
                     "base": {"ref": "main"},
-                    "head": {"ref": BRANCH},
+                    "head": {"ref": BRANCH, "repo": {"full_name": "owner/launchline"}},
+                    "user": {"id": 365712306},
                 }
             ]
         if path.startswith("commits/"):
@@ -128,6 +129,8 @@ def env(
         "REGISTRY": "pypi" if PACKAGE == "python" else "crates",
         "WORKFLOW": "Release",
         "RELEASE_BRANCH": BRANCH,
+        "RELEASE_APP_ID": "365712306",
+        "GITHUB_REPOSITORY": "owner/launchline",
         "CREATED": "true" if created else "false",
         "VERSION": created or "",
         "SOURCE": sources[created] if created else "",
@@ -270,6 +273,8 @@ def test_drafts_older_than_the_latest_publication_are_ignored() -> None:
         ("no-changelog", "No reviewed changelog entry"),
         ("unreviewed-version", "was not reviewed as 0.5.1"),
         ("not-release-merge", "is not a"),
+        ("fork-release-branch", "is not a"),
+        ("human-release-branch", "is not a"),
     ],
 )
 def test_inconsistent_state_fails_closed(case: str, message: str) -> None:
@@ -306,6 +311,20 @@ def test_inconsistent_state_fails_closed(case: str, message: str) -> None:
         run_env = env(N)
         merges = (R,)
     api, _ = api_for(*drafts, tags=tags, reviewed=reviewed, merges=merges)
+    if case in {"fork-release-branch", "human-release-branch"}:
+        # Same branch name and commit, but not the release App's own PR.
+        inner = api
+
+        def api(path: str, inner: Callable[[str], Any] = inner) -> Any:
+            result = inner(path)
+            if path.endswith("/pulls"):
+                for pull in result:
+                    if case == "fork-release-branch":
+                        pull["head"]["repo"] = {"full_name": "fork/launchline"}
+                    else:
+                        pull["user"] = {"id": 3606315}
+            return result
+
     with pytest.raises(ValueError, match=message):
         plan(run_env, api, absent)
 
@@ -363,6 +382,7 @@ def test_workflow_planner_inlines_this_script_after_release_please() -> None:
     assert step["env"]["CREATED"] == "${{ " + outputs + "release_created'] }}"
     assert step["env"]["SOURCE"] == "${{ " + outputs + "sha'] }}"
     assert step["env"]["RELEASE_BRANCH"] == BRANCH
+    assert step["env"]["RELEASE_APP_ID"] == "365712306"
     assert planner["outputs"]["release_created"] == (
         "${{ steps.plan.outputs.release_created }}"
     )

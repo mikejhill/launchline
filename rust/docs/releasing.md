@@ -90,12 +90,14 @@ The planner step **Resolve the release for this exact commit**
 - A release drafted for a later commit is left to that commit's run (notice).
 - A run resumes an unpublished draft whose commit is its own commit: no assets,
   version absent from the registry, tag matching the draft's commit, and that
-  commit is the merge of this package's release PR with the draft's version.
+  commit is the merge of the release App's own release PR for this package, in
+  this repository, with the draft's version.
 - A run fails while any unpublished draft newer than the package's latest
   published release belongs to an earlier commit, including when a later release
   PR has merged since. The error names the commit whose
   **Rust release** run to rerun. Rerun that run; it resumes the draft, takes the notes
-  from that commit's changelog, and builds exactly that commit.
+  from that commit's changelog, and builds exactly that commit. Once it succeeds,
+  rerun the run that failed, so its own release and release auto-merge proceed.
 
 Drafts with assets or versions already on the registry are never resumed; use
 the failure and retry steps instead.
@@ -112,7 +114,9 @@ leaves the draft, because the GitHub release writer accepts only the original pu
 
 GitHub reruns use the workflow file from the run's own commit. A release
 stranded on a commit that predates this planner reruns the old planner, which
-skips the existing draft. Recover those by hand: confirm the draft has no assets,
+skips the existing draft. Recover those by hand. First find the release merge's
+exact push run and confirm it can still be rerun (it exists and is under 30 days
+old); if not, do not touch the draft. Then confirm the draft has no assets,
 the tag points at the release merge, and the version is absent from crates.io (if any file of
 the version is present, stop: rerun the original run's failed publish job for a
 partial upload, and use the repair workflow only for a verified complete upload;
