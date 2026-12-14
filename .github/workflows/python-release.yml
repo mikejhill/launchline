@@ -106,7 +106,7 @@ jobs:
       with:
         persist-credentials: false
         ref: ${{ github.sha }}
-    - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
       with:
         python-version: ${{ matrix.python }}
     - run: uv sync --locked --group dev
@@ -149,7 +149,7 @@ jobs:
         persist-credentials: false
         fetch-depth: 0
         ref: ${{ github.sha }}
-    - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
     - name: Build tested version without publishing credentials
       run: |
         [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
