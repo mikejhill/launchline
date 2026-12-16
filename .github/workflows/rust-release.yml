@@ -66,7 +66,7 @@ jobs:
             echo "::error::RELEASE_IDENTITY must be app, pat, or github-token"
             exit 1 ;;
         esac
-    - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7
+    - uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848
       id: release
       with:
         token: ${{ steps.app-token.outputs.token }}
