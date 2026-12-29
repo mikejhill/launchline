@@ -34,8 +34,8 @@ Every pull request runs the `Parity` job in [CI](.github/workflows/ci.yml): it
 builds the Rust binary and runs the Python implementation's differential
 configuration checks (`python/scripts/parity_check.py`) and terminal workflow
 suite against both runtimes. A change that alters behavior in one
-implementation must land in the other in the same pull request. The single
-required check is **CI passed**.
+implementation must land in the other in the same pull request. The required
+checks are **CI passed** and **security / pass**.
 
 ## Development
 
