@@ -6,7 +6,7 @@ import os
 import sys
 from collections import deque
 from collections.abc import Callable
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -260,7 +260,13 @@ def _mouse_record(x: int, y: int, buttons: int, flags: int = 0) -> InputRecord:
     return InputRecord(2, 0, x, y, buttons, 0, flags)
 
 
-KEY_RECORD = InputRecord(1)
+def _key_record(virtual_key: int, *, down: bool = True) -> InputRecord:
+    """Build one key record; its fields overlay the mouse fields."""
+    return InputRecord(1, 0, int(down), 0, virtual_key << 16 | 1)
+
+
+KEY_A = 0x41
+KEY_SHIFT = 0x10
 
 
 class TestWindowsConsole:
@@ -272,7 +278,10 @@ class TestWindowsConsole:
     ) -> list[str]:
         """Collect events until the queue offers none."""
         mouse = WindowsMouse(console, 1, 0)
-        return list(iter(lambda: mouse.poll(key_ready), ""))
+        events = []
+        while event := mouse.poll(key_ready):
+            events.append(event)
+        return events
 
     def test_record_matches_the_windows_layout(self) -> None:
         assert (InputRecord.x.offset, InputRecord.flags.offset) == (4, 16)
@@ -294,14 +303,47 @@ class TestWindowsConsole:
             "wheel-down",
         ]
 
-    def test_key_release_does_not_hide_a_click(self) -> None:
-        console = FakeConsole(KEY_RECORD, _mouse_record(0, 0, 1))
-        assert self._poll_all(console) == ["mouse-press:1:1"]
+    @pytest.mark.parametrize(
+        "record", [_key_record(KEY_A, down=False), _key_record(KEY_SHIFT)]
+    )
+    def test_silent_key_does_not_hide_a_click(self, record: InputRecord) -> None:
+        console = FakeConsole(record, _mouse_record(0, 0, 1), _key_record(KEY_A))
+        assert self._poll_all(console, lambda: True) == ["mouse-press:1:1"]
+        assert len(console.records) == 1
 
     def test_typed_key_is_left_for_the_keyboard_reader(self) -> None:
-        console = FakeConsole(KEY_RECORD, _mouse_record(0, 0, 1))
-        assert self._poll_all(console, key_ready=lambda: True) == []
+        console = FakeConsole(_key_record(KEY_A), _mouse_record(0, 0, 1))
+        assert WindowsMouse(console, 1, 0).poll(lambda: True) is None
         assert len(console.records) == 2
+
+    def test_wheel_arriving_just_before_a_key_is_not_lost(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Input that lands between two readiness checks keeps its order."""
+        console = FakeConsole()
+
+        def peek(*arguments: Any) -> int:  # noqa: ANN401
+            result = console._copy(*arguments)
+            if not console.records:
+                console.records.extend(
+                    [_mouse_record(4, 8, 0xFF880000, flags=4), _key_record(KEY_A)]
+                )
+            return result
+
+        monkeypatch.setattr(console, "PeekConsoleInputW", peek)
+        keyboard = ModuleType("msvcrt")
+        keyboard.kbhit = lambda: any(r.event_type == 1 for r in console.records)
+
+        def getwch() -> str:
+            console.records.clear()  # msvcrt discards everything before the key
+            return "a"
+
+        keyboard.getwch = getwch
+        monkeypatch.setitem(sys.modules, "msvcrt", keyboard)
+        monkeypatch.setattr("launchline.keys.sys", SimpleNamespace(platform="win32"))
+        monkeypatch.setattr(KeyReader, "_pending_windows", None)
+        monkeypatch.setattr(KeyReader, "_windows_mouse", WindowsMouse(console, 1, 0))
+        assert [KeyReader.read_key(timeout=1) for _ in range(2)] == ["wheel-down", "a"]
 
     def test_mode_disables_quick_edit_and_is_restored(self) -> None:
         console = FakeConsole()

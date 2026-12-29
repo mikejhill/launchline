@@ -15,8 +15,8 @@ from typing import Any, ClassVar, Self
 class InputRecord(ctypes.Structure):
     """``INPUT_RECORD`` with its event union laid out as ``MOUSE_EVENT_RECORD``.
 
-    Both union members in use share this 20-byte size, and the mouse fields are
-    read only when ``event_type`` says the record is a mouse event.
+    The properties read the same bytes as a ``KEY_EVENT_RECORD``, so they are
+    meaningful only for key events, and the fields only for mouse events.
     """
 
     _fields_: ClassVar = [
@@ -29,6 +29,16 @@ class InputRecord(ctypes.Structure):
         ("flags", ctypes.c_uint32),
     ]
 
+    @property
+    def key_down(self) -> bool:
+        """``bKeyDown``: whether a key event is a press rather than a release."""
+        return bool(self.x or self.y)
+
+    @property
+    def virtual_key(self) -> int:
+        """``wVirtualKeyCode``: the key, independent of any character."""
+        return int(self.buttons >> 16)
+
 
 class WindowsMouse:
     """Own the console's mouse mode and decode its mouse records."""
@@ -39,6 +49,8 @@ class WindowsMouse:
     _ENABLE_MOUSE_INPUT = 0x0010
     _ENABLE_QUICK_EDIT_MODE = 0x0040
     _ENABLE_EXTENDED_FLAGS = 0x0080
+    # Shift, Ctrl, Alt, Pause, Caps Lock, Num Lock and Scroll Lock.
+    _SILENT_KEYS = frozenset((0x10, 0x11, 0x12, 0x13, 0x14, 0x90, 0x91))
     _LEFT_BUTTON = 0x0001
     _DOUBLE_CLICK = 0x0002
     _MOUSE_WHEELED = 0x0004
@@ -93,17 +105,29 @@ class WindowsMouse:
             self._handle, self._mode | self._ENABLE_EXTENDED_FLAGS
         )
 
-    def poll(self, key_ready: Callable[[], bool]) -> str:
-        """Return the next mouse event, or ``""`` once a key or nothing is next.
+    def poll(self, key_ready: Callable[[], bool]) -> str | None:
+        """Return the next mouse event, unless a typed key comes first.
+
+        Key releases and lone modifiers are dropped, as ``msvcrt`` itself would,
+        so they cannot hide a later click.
 
         Args:
-            key_ready: ``msvcrt.kbhit``. It scans the whole queue, so when it is
-                false the record at the front is a modifier press or a key
-                release. Those are dropped so they cannot hide a later click.
+            key_ready: ``msvcrt.kbhit``. It scans the whole queue, so it cannot
+                tell on its own whether a mouse event precedes the key.
+
+        Returns:
+            The event, ``""`` when the queue is empty, or ``None`` when a typed
+            key is at the front and ``msvcrt`` can read it. Reading at any other
+            time would make ``msvcrt`` discard mouse events ahead of the key.
         """
         while (record := self._take(self._kernel32.PeekConsoleInputW)) is not None:
-            if record.event_type == self._KEY_EVENT and key_ready():
-                return ""
+            if (
+                record.event_type == self._KEY_EVENT
+                and record.key_down
+                and record.virtual_key not in self._SILENT_KEYS
+                and key_ready()
+            ):
+                return None
             self._take(self._kernel32.ReadConsoleInputW)
             if record.event_type == self._MOUSE_EVENT and (
                 event := self._decode(record)

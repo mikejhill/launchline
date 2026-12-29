@@ -109,10 +109,13 @@ class KeyReader:
                 deadline = time.monotonic() + timeout
                 while True:
                     mouse = KeyReader._windows_mouse
-                    if mouse is not None and (event := mouse.poll(msvcrt.kbhit)):
-                        return event
-                    if msvcrt.kbhit():
+                    if mouse is None:
+                        if msvcrt.kbhit():
+                            break
+                    elif (event := mouse.poll(msvcrt.kbhit)) is None:
                         break
+                    elif event:
+                        return event
                     if time.monotonic() >= deadline:
                         return ""
                     time.sleep(0.01)
