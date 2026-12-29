@@ -13,7 +13,10 @@ import contextlib
 import sys
 import time
 from collections.abc import Generator
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
+
+if TYPE_CHECKING:
+    from launchline.windows_mouse import WindowsMouse
 
 
 class KeyReader:
@@ -29,11 +32,27 @@ class KeyReader:
     _pending_unix: ClassVar[str | None] = None
     """One character read ahead while distinguishing Escape from an Alt sequence."""
 
+    _windows_mouse: ClassVar[WindowsMouse | None] = None
+    """Mouse input for the running Windows session, when stdin is a console."""
+
     @staticmethod
     @contextlib.contextmanager
     def session() -> Generator[None]:
-        """Own raw Unix input across rendering and restore it before child tools."""
-        if sys.platform == "win32" or not sys.stdin.isatty():
+        """Own terminal input across rendering and restore it before child tools."""
+        if sys.platform == "win32":
+            # Imported here because only Windows needs ctypes at startup.
+            from launchline.windows_mouse import WindowsMouse
+
+            mouse = WindowsMouse.open()
+            KeyReader._windows_mouse = mouse
+            try:
+                yield
+            finally:
+                KeyReader._windows_mouse = None
+                if mouse is not None:
+                    mouse.close()
+            return
+        if not sys.stdin.isatty():
             yield
             return
         import termios
@@ -51,7 +70,9 @@ class KeyReader:
     def read_key(timeout: float | None = None) -> str:
         """Read a single keypress and return a normalised key name.
 
-        Returns one of: ``"up"``, ``"down"``, ``"enter"``, ``"escape"``,
+        Returns one of: ``"up"``, ``"down"``, ``"page-up"``, ``"page-down"``,
+        ``"wheel-up"``, ``"wheel-down"``, ``"mouse-press:COLUMN:ROW"``,
+        ``"mouse-release:COLUMN:ROW"`` (1-based), ``"enter"``, ``"escape"``,
         ``"backspace"``, ``"ctrl-backspace"``, ``"ctrl-a"``, ``"ctrl-e"``,
         ``"ctrl-u"``, ``"ctrl-k"``, ``"ctrl-w"``, ``"alt-backspace"``,
         a single printable character, or ``""`` for unknown special keys.
@@ -86,7 +107,15 @@ class KeyReader:
         else:
             if timeout is not None:
                 deadline = time.monotonic() + timeout
-                while not msvcrt.kbhit():
+                while True:
+                    mouse = KeyReader._windows_mouse
+                    if mouse is None:
+                        if msvcrt.kbhit():
+                            break
+                    elif (event := mouse.poll(msvcrt.kbhit)) is None:
+                        break
+                    elif event:
+                        return event
                     if time.monotonic() >= deadline:
                         return ""
                     time.sleep(0.01)
@@ -97,6 +126,10 @@ class KeyReader:
                 return "up"
             if ch2 == "P":
                 return "down"
+            if ch2 == "I":
+                return "page-up"
+            if ch2 == "Q":
+                return "page-down"
             if ch2 == "\x7f":
                 return "ctrl-backspace"
             return ""
@@ -156,7 +189,7 @@ class KeyReader:
                     return ""  # incomplete sequence
                 time.sleep(0.001)
             ch: str = msvcrt.getwch()
-            if ch.isdigit() or ch in ";:":
+            if ch.isdigit() or ch in "<;:":
                 buf.append(ch)
             elif ch.isalpha() or ch in "~u":
                 return KeyReader._dispatch_csi("".join(buf), ch)
@@ -288,7 +321,7 @@ class KeyReader:
                 KeyReader._pending_unix = None
             else:
                 ch = KeyReader._read_character(fd)
-            if ch.isdigit() or ch in ";:":
+            if ch.isdigit() or ch in "<;:":
                 buf.append(ch)
             elif ch.isalpha() or ch in "~u":
                 return KeyReader._dispatch_csi("".join(buf), ch)
@@ -314,7 +347,40 @@ class KeyReader:
             return "down"
         if terminator == "u":
             return KeyReader._decode_kitty_key(params)
+        if terminator == "~":
+            return {"5": "page-up", "6": "page-down"}.get(params.split(";")[0], "")
+        if terminator in "Mm" and params.startswith("<"):
+            return KeyReader._decode_sgr_mouse(params[1:], terminator == "M")
         return ""
+
+    @staticmethod
+    def _decode_sgr_mouse(params: str, pressed: bool) -> str:
+        """Decode an SGR mouse report, ``CSI < button;column;row M`` or ``m``.
+
+        Args:
+            params: The text between ``<`` and the terminator.
+            pressed: Whether the terminator was ``M`` (press) or ``m`` (release).
+
+        Returns:
+            A wheel step, a left-button press or release with its 1-based
+            position, or ``""`` for other buttons and malformed reports.
+        """
+        fields = params.split(";")
+        # isdigit() alone also accepts characters, such as "²", that int() rejects.
+        if len(fields) != 3 or not all(
+            field.isascii() and field.isdigit() and len(field) <= 5 for field in fields
+        ):
+            return ""
+        # Bits 4, 8 and 16 only report held Shift, Alt and Ctrl keys.
+        button = int(fields[0]) & ~0b11100
+        if button == 64:
+            return "wheel-up"
+        if button == 65:
+            return "wheel-down"
+        if button != 0:
+            return ""
+        action = "press" if pressed else "release"
+        return f"mouse-{action}:{fields[1]}:{fields[2]}"
 
     @staticmethod
     def _decode_kitty_key(params: str) -> str:
@@ -352,6 +418,10 @@ class KeyReader:
             return "escape"
         if codepoint == 13:
             return "enter"
+        if codepoint == 57421:  # keypad Page Up
+            return "page-up"
+        if codepoint == 57422:  # keypad Page Down
+            return "page-down"
         if codepoint == 127:
             if ctrl:
                 return "ctrl-backspace"

@@ -238,11 +238,17 @@ timeouts, caching, limits and failure/retry behavior.
 | `0`           | Back one level in submenus; Exit at root when enabled |
 | Type any text | Fuzzy-filter the entry list               |
 | `Up` / `Down` | Move highlight                            |
+| `PgUp` / `PgDn` | Move one page                           |
+| Click         | Launch the clicked entry                  |
+| Mouse wheel   | Move highlight three entries              |
 | `Enter`       | Launch highlighted entry                  |
 | `Escape`      | Clear filter, then Back (exit at root)     |
 | `Ctrl+R`      | Refresh the current dynamic menu           |
 | `Backspace`   | Delete last character from filter         |
 | `Ctrl+U`      | Clear filter                              |
+
+The menu receives mouse input while it is open. To select text in the terminal,
+hold `Shift` while dragging (`Option` in iTerm2, `Fn` in macOS Terminal).
 
 ## Windows Terminal Integration
 
