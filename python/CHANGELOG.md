@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0](https://github.com/mikejhill/launchline/compare/v0.5.3...v0.6.0) (2026-12-29)
+
+
+### Added
+
+* add page keys and mouse support to the menu ([#53](https://github.com/mikejhill/launchline/issues/53)) ([8d9cb18](https://github.com/mikejhill/launchline/commit/8d9cb18c3d304d81544d092d385542a3ad753c92))
+
 ## [0.5.3](https://github.com/mikejhill/launchline/compare/v0.5.2...v0.5.3) (2026-12-14)
 
 
