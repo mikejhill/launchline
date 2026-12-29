@@ -53,7 +53,7 @@ when returning from a child menu, not when a launched tool returns to its menu.
   Providers interrupted by Ctrl+C terminate with status 130. Leaf exit/restart
   policy remains global.
 - A left click highlights an entry on press and launches it on release over the
-  same entry; moving off or typing first cancels it. Presses in the first 300 ms
+  same entry; moving off or typing first cancels it. Presses in the first 500 ms
   after a menu opens are ignored, so double-clicking a submenu cannot launch an
   entry inside it. Mouse reporting stops before a child tool runs.
 - Query, cursor and viewport survive Back. Selection is restored by a unique

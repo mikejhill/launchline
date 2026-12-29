@@ -22,8 +22,8 @@ const LIST_TOP_ROW: usize = 8;
 const WHEEL_STEP: isize = 3;
 /// Ignore presses this soon after a menu opens. The second half of a
 /// double-click on a submenu would otherwise launch whatever entry appears
-/// under the pointer.
-const CLICK_GUARD: Duration = Duration::from_millis(300);
+/// under the pointer. Matches the default Windows double-click time.
+const CLICK_GUARD: Duration = Duration::from_millis(500);
 
 // ANSI SGR colour codes
 const HEADER_ACCENT: &str = "\x1b[38;5;69m"; // Cornflower blue

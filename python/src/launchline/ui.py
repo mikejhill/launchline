@@ -36,11 +36,11 @@ _LIST_TOP_ROW = 9
 _WHEEL_STEP = 3
 """Entries moved per mouse wheel step, as terminals do for full-screen programs."""
 
-_CLICK_GUARD_SECONDS = 0.3
+_CLICK_GUARD_SECONDS = 0.5
 """Ignore presses this soon after a menu opens.
 
 The second half of a double-click on a submenu would otherwise launch whatever
-entry appears under the pointer.
+entry appears under the pointer. Matches the default Windows double-click time.
 """
 
 _DEFAULT_SIZE = os.terminal_size((80, 24))

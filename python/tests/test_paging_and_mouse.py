@@ -159,7 +159,7 @@ class TestClicks:
         )
         assert _click(_ready(3), FIRST_ROW) is None
 
-    @pytest.mark.parametrize(("elapsed", "selected"), [(0.1, None), (0.4, "Item 1")])
+    @pytest.mark.parametrize(("elapsed", "selected"), [(0.45, None), (0.55, "Item 1")])
     def test_press_right_after_opening_is_ignored(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -199,6 +199,9 @@ class TestTerminalSequences:
             ("<32;12;9", "M", ""),
             ("<0;12", "M", ""),
             ("<0;;9", "M", ""),
+            ("<²;5;9", "M", ""),
+            ("<0;5;²", "M", ""),
+            ("<0;5;" + "9" * 5000, "M", ""),
             ("", "M", ""),
         ],
     )

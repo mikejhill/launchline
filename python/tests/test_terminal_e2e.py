@@ -192,7 +192,7 @@ class TestTerminalWorkflows:
         )
         with TerminalSession(self._command(config)) as session:
             session.wait("Ctrl+C=quit")
-            time.sleep(0.5)  # Presses right after a menu opens are ignored.
+            time.sleep(0.8)  # Presses right after a menu opens are ignored.
             session.write(keys)
             session.wait(f"<SELECTED_{selected}>")
             assert session.exited() == 0, session.output

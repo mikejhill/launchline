@@ -366,7 +366,10 @@ class KeyReader:
             position, or ``""`` for other buttons and malformed reports.
         """
         fields = params.split(";")
-        if len(fields) != 3 or not all(field.isdigit() for field in fields):
+        # isdigit() alone also accepts characters, such as "²", that int() rejects.
+        if len(fields) != 3 or not all(
+            field.isascii() and field.isdigit() and len(field) <= 5 for field in fields
+        ):
             return ""
         # Bits 4, 8 and 16 only report held Shift, Alt and Ctrl keys.
         button = int(fields[0]) & ~0b11100
