@@ -17,7 +17,7 @@ categories = ["command-line-utilities"]
 crossterm = "0.28"
 toml = "0.8"
 serde = { version = "1", features = ["derive"] }
-dirs = "6"
+dirs = "7"
 clap = { version = "4", features = ["derive"] }
 log = "0.4"
 env_logger = "0.11"
