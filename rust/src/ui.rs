@@ -1,8 +1,11 @@
 use std::io::{self, Write};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossterm::{
-    event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
+    event::{
+        self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+        MouseEventKind,
+    },
     terminal,
 };
 
@@ -13,6 +16,14 @@ use crate::menus::{ViewState, same_entry};
 const MAX_LIST_HEIGHT: usize = 10;
 // header(4) + cwd(1) + sep_above(1) + prompt(1) + sep_below(1) + footer(1)
 const CHROME_LINES: usize = 9;
+/// 0-based screen row of the first entry, below the header and prompt.
+const LIST_TOP_ROW: usize = 8;
+/// Entries moved per mouse wheel step, as terminals do for full-screen programs.
+const WHEEL_STEP: isize = 3;
+/// Ignore presses this soon after a menu opens. The second half of a
+/// double-click on a submenu would otherwise launch whatever entry appears
+/// under the pointer.
+const CLICK_GUARD: Duration = Duration::from_millis(300);
 
 // ANSI SGR colour codes
 const HEADER_ACCENT: &str = "\x1b[38;5;69m"; // Cornflower blue
@@ -127,6 +138,7 @@ pub struct LaunchLineUI<'a> {
     visible: Vec<usize>, // indices into all_entries
     exit_visible: bool,
     viewport_offset: usize,
+    pressed_idx: Option<usize>,
 }
 
 impl<'a> LaunchLineUI<'a> {
@@ -160,6 +172,7 @@ impl<'a> LaunchLineUI<'a> {
             visible,
             exit_visible: config.show_exit,
             viewport_offset: 0,
+            pressed_idx: None,
         }
     }
 
@@ -266,6 +279,7 @@ impl<'a> LaunchLineUI<'a> {
     fn run_loop(&mut self) -> Option<usize> {
         let mut dirty = true;
         let mut last_size: (u16, u16) = (0, 0);
+        let opened = Instant::now();
 
         loop {
             let size = terminal::size().unwrap_or((80, 24));
@@ -275,7 +289,7 @@ impl<'a> LaunchLineUI<'a> {
                 dirty = false;
             }
 
-            // Poll for key events with 50ms timeout
+            // Poll for key and mouse events with 50ms timeout
             let ready = match event::poll(Duration::from_millis(50)) {
                 Ok(ready) => ready,
                 Err(error) => {
@@ -291,31 +305,38 @@ impl<'a> LaunchLineUI<'a> {
                         return None;
                     }
                 };
-                if let Event::Key(key_event) = event {
+                let action = match event {
                     // Only process key press events (not release/repeat)
-                    if key_event.kind != KeyEventKind::Press {
-                        continue;
+                    Event::Key(key_event) if key_event.kind == KeyEventKind::Press => {
+                        self.on_key(key_event)
                     }
-                    match self.on_key(key_event) {
-                        KeyAction::Continue => {
-                            dirty = true;
-                        }
-                        KeyAction::Launch(idx) => {
-                            return Some(idx);
-                        }
-                        KeyAction::Exit => {
-                            return None;
-                        }
-                        KeyAction::Back => {
-                            self.intent = MenuIntent::Back;
-                            return None;
-                        }
-                        KeyAction::Refresh => {
-                            self.intent = MenuIntent::Refresh;
-                            return None;
-                        }
-                        KeyAction::Ignore => {}
+                    Event::Mouse(mouse)
+                        if !matches!(mouse.kind, MouseEventKind::Down(_))
+                            || opened.elapsed() >= CLICK_GUARD =>
+                    {
+                        self.on_mouse(mouse)
                     }
+                    _ => KeyAction::Ignore,
+                };
+                match action {
+                    KeyAction::Continue => {
+                        dirty = true;
+                    }
+                    KeyAction::Launch(idx) => {
+                        return Some(idx);
+                    }
+                    KeyAction::Exit => {
+                        return None;
+                    }
+                    KeyAction::Back => {
+                        self.intent = MenuIntent::Back;
+                        return None;
+                    }
+                    KeyAction::Refresh => {
+                        self.intent = MenuIntent::Refresh;
+                        return None;
+                    }
+                    KeyAction::Ignore => {}
                 }
             } else if size != last_size {
                 // Terminal resized with no key event
@@ -331,6 +352,7 @@ impl<'a> LaunchLineUI<'a> {
         self.visible = (0..self.all_entries.len()).collect();
         self.exit_visible = self.show_exit;
         self.viewport_offset = 0;
+        self.pressed_idx = None;
     }
 
     // -- Display list (visible + exit) -------------------------------------
@@ -359,6 +381,7 @@ impl<'a> LaunchLineUI<'a> {
         let modifiers = key.modifiers;
         let ctrl = modifiers.contains(KeyModifiers::CONTROL);
         let alt = modifiers.contains(KeyModifiers::ALT);
+        self.pressed_idx = None;
 
         match key.code {
             KeyCode::Esc => {
@@ -375,19 +398,7 @@ impl<'a> LaunchLineUI<'a> {
             }
 
             KeyCode::Char('r') if ctrl && self.navigation => KeyAction::Refresh,
-            KeyCode::Enter => {
-                let dl_len = self.display_list_len();
-                if dl_len > 0 && self.highlight_idx < dl_len {
-                    if self.is_exit_entry(self.highlight_idx) {
-                        self.zero_action()
-                    } else {
-                        let entry_idx = self.visible[self.highlight_idx];
-                        KeyAction::Launch(entry_idx)
-                    }
-                } else {
-                    KeyAction::Ignore
-                }
-            }
+            KeyCode::Enter => self.activate_highlighted(),
 
             KeyCode::Up => {
                 let dl_len = self.display_list_len();
@@ -412,6 +423,16 @@ impl<'a> LaunchLineUI<'a> {
                     }
                     self.ensure_highlight_visible();
                 }
+                KeyAction::Continue
+            }
+
+            KeyCode::PageUp => {
+                self.page(-1);
+                KeyAction::Continue
+            }
+
+            KeyCode::PageDown => {
+                self.page(1);
                 KeyAction::Continue
             }
 
@@ -527,6 +548,86 @@ impl<'a> LaunchLineUI<'a> {
 
             _ => KeyAction::Ignore,
         }
+    }
+
+    /// Launch the highlighted entry, or take the zero row's Back or Exit action.
+    fn activate_highlighted(&self) -> KeyAction {
+        if self.highlight_idx >= self.display_list_len() {
+            KeyAction::Ignore
+        } else if self.is_exit_entry(self.highlight_idx) {
+            self.zero_action()
+        } else {
+            KeyAction::Launch(self.visible[self.highlight_idx])
+        }
+    }
+
+    /// Move the highlight by `delta` entries, stopping at either end.
+    fn move_highlight(&mut self, delta: isize) {
+        if let Some(last) = self.display_list_len().checked_sub(1) {
+            self.highlight_idx = self.highlight_idx.saturating_add_signed(delta).min(last);
+            self.ensure_highlight_visible();
+        }
+    }
+
+    /// Move the highlight and the viewport together by one visible page.
+    fn page(&mut self, direction: isize) {
+        let page = self.max_visible_entries();
+        let delta = direction * page as isize;
+        self.viewport_offset = self
+            .viewport_offset
+            .saturating_add_signed(delta)
+            .min(self.display_list_len().saturating_sub(page));
+        self.move_highlight(delta);
+    }
+
+    /// Highlight the pressed entry and launch it on release.
+    ///
+    /// Waiting for the release keeps it from reaching the launched tool, and
+    /// lets the user cancel by moving off the entry before letting go.
+    fn on_mouse(&mut self, mouse: MouseEvent) -> KeyAction {
+        match mouse.kind {
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                self.pressed_idx = None;
+                self.move_highlight(if mouse.kind == MouseEventKind::ScrollUp {
+                    -WHEEL_STEP
+                } else {
+                    WHEEL_STEP
+                });
+                KeyAction::Continue
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.pressed_idx = self.entry_at(mouse.column, mouse.row);
+                if let Some(index) = self.pressed_idx {
+                    self.highlight_idx = index;
+                }
+                KeyAction::Continue
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                let pressed = self.pressed_idx.take();
+                if pressed.is_some() && pressed == self.entry_at(mouse.column, mouse.row) {
+                    self.activate_highlighted()
+                } else {
+                    KeyAction::Ignore
+                }
+            }
+            _ => KeyAction::Ignore,
+        }
+    }
+
+    /// Display index drawn at a 0-based screen position.
+    fn entry_at(&self, column: u16, row: u16) -> Option<usize> {
+        let (_, height) = terminal::size().unwrap_or((80, 24));
+        let total = self.display_list_len();
+        let max_vis = self.max_visible_entries();
+        let line = usize::from(row).checked_sub(LIST_TOP_ROW)?;
+        // The footer replaces the last screen row, even in a very short terminal.
+        if line >= max_vis || row + 1 >= height {
+            return None;
+        }
+        if column == 0 && total > max_vis {
+            return None; // scrollbar
+        }
+        Some(self.viewport_offset + line).filter(|index| *index < total)
     }
 
     fn on_char(&mut self, ch: char) -> KeyAction {
@@ -948,11 +1049,30 @@ impl<'a> LaunchLineUI<'a> {
         let _ = stdout.flush();
         // Enable raw mode for crossterm event reading
         let _ = terminal::enable_raw_mode();
+        // Request clicks and wheel steps. Windows consoles report them through
+        // an input mode; elsewhere crossterm's own command would also request
+        // every pointer movement, which the menu does not use.
+        #[cfg(windows)]
+        let _ = crossterm::execute!(stdout, event::EnableMouseCapture);
+        #[cfg(not(windows))]
+        {
+            let _ = stdout.write_all(b"\x1b[?1000h\x1b[?1006h");
+            let _ = stdout.flush();
+        }
     }
 
     fn leave_alt_screen(&self) {
-        let _ = terminal::disable_raw_mode();
         let mut stdout = io::stdout();
+        // Stop mouse reporting first: on Windows this restores the raw input
+        // mode that `disable_raw_mode` then builds on.
+        #[cfg(windows)]
+        let _ = crossterm::execute!(stdout, event::DisableMouseCapture);
+        #[cfg(not(windows))]
+        {
+            let _ = stdout.write_all(b"\x1b[?1006l\x1b[?1000l");
+            let _ = stdout.flush();
+        }
+        let _ = terminal::disable_raw_mode();
         // Leave alt screen
         let _ = stdout.write_all(b"\x1b[?1049l");
         let _ = stdout.flush();
@@ -1342,6 +1462,125 @@ mod tests {
             KeyAction::Continue,
             "Up with empty list should continue, got {action:?}"
         );
+    }
+
+    // ── Paging and mouse ─────────────────────────────────────────────────
+
+    fn mouse(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
+        MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }
+    }
+
+    fn click(ui: &mut LaunchLineUI, column: u16, row: u16) -> KeyAction {
+        ui.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), column, row));
+        ui.on_mouse(mouse(MouseEventKind::Up(MouseButton::Left), column, row))
+    }
+
+    #[test]
+    fn page_keys_move_one_page_and_stop_at_the_ends() {
+        let config = test_config(40);
+        let mut ui = LaunchLineUI::new(&config);
+        let page = ui.max_visible_entries();
+        ui.on_key(plain(KeyCode::Down));
+
+        ui.on_key(plain(KeyCode::PageDown));
+        assert_eq!((ui.highlight_idx, ui.viewport_offset), (page + 1, page));
+
+        ui.on_key(plain(KeyCode::PageUp));
+        assert_eq!((ui.highlight_idx, ui.viewport_offset), (1, 0));
+        ui.on_key(plain(KeyCode::PageUp));
+        assert_eq!((ui.highlight_idx, ui.viewport_offset), (0, 0));
+
+        for _ in 0..41 {
+            ui.on_key(plain(KeyCode::PageDown));
+        }
+        assert_eq!(
+            (ui.highlight_idx, ui.viewport_offset),
+            (40, 41 - page),
+            "Page Down must stop at the last row"
+        );
+    }
+
+    #[test]
+    fn wheel_moves_three_entries_without_wrapping() {
+        let config = test_config(5);
+        let mut ui = LaunchLineUI::new(&config);
+        ui.on_mouse(mouse(MouseEventKind::ScrollDown, 0, 0));
+        assert_eq!(ui.highlight_idx, 3);
+        ui.on_mouse(mouse(MouseEventKind::ScrollDown, 0, 0));
+        assert_eq!(ui.highlight_idx, 5);
+        ui.on_mouse(mouse(MouseEventKind::ScrollUp, 0, 0));
+        ui.on_mouse(mouse(MouseEventKind::ScrollUp, 0, 0));
+        assert_eq!(ui.highlight_idx, 0);
+    }
+
+    #[test]
+    fn paging_an_empty_result_list_changes_nothing() {
+        let config = test_config(3);
+        let mut ui = LaunchLineUI::new(&config);
+        set_query(&mut ui, "zzz");
+        ui.on_key(plain(KeyCode::PageDown));
+        ui.on_key(plain(KeyCode::PageUp));
+        assert_eq!((ui.highlight_idx, ui.viewport_offset), (0, 0));
+    }
+
+    #[test]
+    fn press_highlights_and_release_launches_the_scrolled_entry() {
+        let config = test_config(40);
+        let mut ui = LaunchLineUI::new(&config);
+        let page = ui.max_visible_entries();
+        ui.on_key(plain(KeyCode::PageDown));
+
+        let press = mouse(MouseEventKind::Down(MouseButton::Left), 4, 10);
+        assert_eq!(ui.on_mouse(press), KeyAction::Continue);
+        assert_eq!(ui.highlight_idx, page + 2);
+        let release = mouse(MouseEventKind::Up(MouseButton::Left), 4, 10);
+        assert_eq!(ui.on_mouse(release), KeyAction::Launch(page + 2));
+    }
+
+    #[test]
+    fn click_on_zero_row_takes_its_action() {
+        let config = test_config(2);
+        assert_eq!(
+            click(&mut LaunchLineUI::new(&config), 4, 10),
+            KeyAction::Exit
+        );
+        assert_eq!(
+            click(&mut LaunchLineUI::submenu(&config), 4, 10),
+            KeyAction::Back
+        );
+    }
+
+    #[test]
+    fn click_is_cancelled_by_moving_off_or_typing() {
+        let config = test_config(5);
+        let mut ui = LaunchLineUI::new(&config);
+        let release = mouse(MouseEventKind::Up(MouseButton::Left), 4, 8);
+
+        ui.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 4, 9));
+        assert_eq!(ui.on_mouse(release), KeyAction::Ignore);
+
+        ui.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 4, 8));
+        ui.on_key(plain(KeyCode::Up));
+        assert_eq!(ui.on_mouse(release), KeyAction::Ignore);
+    }
+
+    #[test]
+    fn click_outside_the_entries_does_nothing() {
+        let config = test_config(3);
+        let mut ui = LaunchLineUI::new(&config);
+        for row in [0, 7, 12, 23] {
+            assert_eq!(click(&mut ui, 4, row), KeyAction::Ignore, "row {row}");
+        }
+        assert_eq!(ui.highlight_idx, 0);
+
+        let config = test_config(40);
+        let mut ui = LaunchLineUI::new(&config);
+        assert_eq!(click(&mut ui, 0, 8), KeyAction::Ignore, "scrollbar");
     }
 
     // ── Backspace ────────────────────────────────────────────────────────

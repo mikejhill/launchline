@@ -162,6 +162,44 @@ class TestTerminalWorkflows:
             assert "SELECTED_0" not in session.output
             assert "\x1b[?1049l" in session.output
 
+    @pytest.mark.parametrize(
+        ("keys", "selected"),
+        [
+            ("\x1b[6~\r", 11),
+            ("\x1b[6~\x1b[6~\x1b[5~\r", 11),
+            ("\x1b[<0;5;11M\x1b[<0;5;11m", 3),
+            ("\x1b[6~\x1b[<0;5;11M\x1b[<0;5;11m", 13),
+            ("\x1b[<65;5;11M\r", 4),
+        ],
+        ids=["page-down", "page-up", "click", "page-then-click", "wheel"],
+    )
+    def test_page_keys_and_mouse_select_the_expected_entry(
+        self, tmp_path: Path, keys: str, selected: int
+    ) -> None:
+        """Send real terminal input for paging, clicking and the wheel."""
+        config = tmp_path / "paging.toml"
+        config.write_text(
+            '[settings]\non_exit="exit"\nclear_on_launch=false\n'
+            + "".join(
+                f'[[entries]]\nname="Item {number}"\ncommand='
+                + json.dumps(sys.executable)
+                + "\nargs="
+                + json.dumps(["-c", f"print('<SELECTED_{number}>', flush=True)"])
+                + "\n"
+                for number in range(1, 41)
+            ),
+            encoding="utf-8",
+        )
+        with TerminalSession(self._command(config)) as session:
+            session.wait("Ctrl+C=quit")
+            time.sleep(0.5)  # Presses right after a menu opens are ignored.
+            session.write(keys)
+            session.wait(f"<SELECTED_{selected}>")
+            assert session.exited() == 0, session.output
+            if sys.platform != "win32":
+                before_child = session.output.split("<SELECTED_")[0]
+                assert "\x1b[?1000l" in before_child, "Mouse reporting must stop"
+
     @staticmethod
     def _command(config: Path) -> list[str]:
         """Select the runtime under test without contacting any external service."""

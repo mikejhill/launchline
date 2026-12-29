@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
@@ -28,6 +29,19 @@ _MAX_LIST_HEIGHT = 10
 # header(4) + cwd(1) + sep_above(1) + prompt(1) + sep_below(1) + footer(1)
 _CHROME_LINES = 9
 """Fixed number of non-entry rows consumed by the UI chrome."""
+
+_LIST_TOP_ROW = 9
+"""1-based screen row of the first entry, below the header and prompt."""
+
+_WHEEL_STEP = 3
+"""Entries moved per mouse wheel step, as terminals do for full-screen programs."""
+
+_CLICK_GUARD_SECONDS = 0.3
+"""Ignore presses this soon after a menu opens.
+
+The second half of a double-click on a submenu would otherwise launch whatever
+entry appears under the pointer.
+"""
 
 _DEFAULT_SIZE = os.terminal_size((80, 24))
 """Fallback terminal dimensions when the real size cannot be detected."""
@@ -176,6 +190,7 @@ class LaunchLineUI:
         self._exit_visible: bool = True
         self._viewport_offset: int = 0
         self._displayed: list[_NumberedEntry] | None = None
+        self._pressed_idx: int | None = None
 
     # -- public API ---------------------------------------------------------
 
@@ -194,6 +209,7 @@ class LaunchLineUI:
         if self._menu_state is not None:
             self.restore_state(self._menu_state)
         self._enter_alt_screen()
+        opened = time.monotonic()
         try:
             dirty = True
             last_size: tuple[int, int] | None = None
@@ -207,6 +223,11 @@ class LaunchLineUI:
 
                 key = self._key_reader()
                 if not key:
+                    continue
+                if (
+                    key.startswith("mouse-press:")
+                    and time.monotonic() - opened < _CLICK_GUARD_SECONDS
+                ):
                     continue
                 entry = self._on_key(key)
                 dirty = True
@@ -270,6 +291,7 @@ class LaunchLineUI:
         self._exit_visible = self._show_exit
         self._viewport_offset = 0
         self._displayed = None
+        self._pressed_idx = None
 
     # -- display list (visible + exit) -------------------------------------
 
@@ -296,6 +318,10 @@ class LaunchLineUI:
         Raises:
             _UserExitError: When the user wants to quit.
         """
+        if key.startswith("mouse-"):
+            return self._on_mouse(key)
+        self._pressed_idx = None
+
         if key == "ctrl-r" and self._navigation:
             self._intent = MenuIntent.REFRESH
             raise _UserExitError
@@ -333,6 +359,14 @@ class LaunchLineUI:
                 else:
                     self._highlight_idx = 0
                 self._ensure_highlight_visible()
+            return None
+
+        if key in ("page-up", "page-down"):
+            self._page(-1 if key == "page-up" else 1)
+            return None
+
+        if key in ("wheel-up", "wheel-down"):
+            self._move_highlight(-_WHEEL_STEP if key == "wheel-up" else _WHEEL_STEP)
             return None
 
         if key == "backspace":
@@ -426,6 +460,59 @@ class LaunchLineUI:
             return self._on_char(key)
 
         return None
+
+    def _move_highlight(self, delta: int) -> None:
+        """Move the highlight by ``delta`` entries, stopping at either end."""
+        last = len(self._display_list()) - 1
+        if last >= 0:
+            self._highlight_idx = max(0, min(last, self._highlight_idx + delta))
+            self._ensure_highlight_visible()
+
+    def _page(self, direction: int) -> None:
+        """Move the highlight and the viewport together by one visible page."""
+        page = self._max_visible_entries()
+        last_offset = max(0, len(self._display_list()) - page)
+        self._viewport_offset = max(
+            0, min(last_offset, self._viewport_offset + direction * page)
+        )
+        self._move_highlight(direction * page)
+
+    def _on_mouse(self, event: str) -> EntryConfig | None:
+        """Highlight the pressed entry and launch it on release.
+
+        Waiting for the release keeps it from reaching the launched tool, and
+        lets the user cancel by moving off the entry before letting go.
+
+        Args:
+            event: ``mouse-press:COLUMN:ROW`` or ``mouse-release:COLUMN:ROW``.
+
+        Returns:
+            The clicked ``EntryConfig``, or ``None`` to continue the loop.
+        """
+        action, column, row = event.split(":")
+        index = self._entry_at(int(column), int(row))
+        if action == "mouse-press":
+            self._pressed_idx = index
+            if index is not None:
+                self._highlight_idx = index
+            return None
+        pressed, self._pressed_idx = self._pressed_idx, None
+        if index is None or index != pressed:
+            return None
+        return self._display_list()[index].entry
+
+    def _entry_at(self, column: int, row: int) -> int | None:
+        """Return the display index drawn at a 1-based screen position."""
+        total = len(self._display_list())
+        max_vis = self._max_visible_entries()
+        line = row - _LIST_TOP_ROW
+        # The footer replaces the last screen row, even in a very short terminal.
+        if not 0 <= line < max_vis or row >= _get_terminal_size().lines:
+            return None
+        if column == 1 and total > max_vis:
+            return None  # scrollbar
+        index = self._viewport_offset + line
+        return index if index < total else None
 
     def _word_boundary_back(self) -> int:
         """Find the cursor position one word backward."""
@@ -844,20 +931,25 @@ class LaunchLineUI:
         Pushes Kitty keyboard protocol flag 1 (disambiguate escape codes)
         so that terminals supporting the protocol report keys without
         ambiguity.  Terminals that do not support the protocol silently
-        ignore the sequence.
+        ignore the sequence.  Also requests mouse clicks and wheel steps in
+        SGR form; on Windows the console mode set by :class:`KeyReader` does
+        this instead.
         """
         title = self._config.title
         if self._config.banner:
             title = f"{title} — {self._config.banner}"
         self._set_terminal_title(title)
-        sys.stdout.write("\033[?1049h\033[>1u\033[H\033[2J")
+        mouse = "" if sys.platform == "win32" else "\033[?1000h\033[?1006h"
+        sys.stdout.write(f"\033[?1049h\033[>1u{mouse}\033[H\033[2J")
         sys.stdout.flush()
 
     @staticmethod
     def _leave_alt_screen() -> None:
         """Switch back to the main screen buffer.
 
-        Pops the Kitty keyboard protocol enhancement pushed on entry.
+        Stops mouse reporting and pops the Kitty keyboard protocol
+        enhancement pushed on entry.
         """
-        sys.stdout.write("\033[<u\033[?1049l")
+        mouse = "" if sys.platform == "win32" else "\033[?1006l\033[?1000l"
+        sys.stdout.write(f"{mouse}\033[<u\033[?1049l")
         sys.stdout.flush()
