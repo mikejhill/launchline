@@ -92,13 +92,13 @@ class Application:
             if args.config_path:
                 sys.stdout.write(f"{config_path}\n")
                 return
+            if args.check_config:
+                sys.stdout.write(f"{ConfigLoader.check(config_path)}\n")
+                return
             config = ConfigLoader.load(config_path)
         except (LaunchLineError, OSError) as exc:
             logging.getLogger(__name__).error("%s", exc)
             raise SystemExit(1) from exc
-        if args.check_config:
-            sys.stdout.write(f"Configuration valid: {len(config.entries)} entries\n")
-            return
         if not sys.stdin.isatty() or not sys.stdout.isatty():
             logging.getLogger(__name__).error(
                 "Interactive mode requires a terminal; "

@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import logging
 import os
-import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from launchline.exceptions import ConfigurationError
+from launchline.layers import LayeredConfig
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +130,9 @@ class ConfigLoader:
 # LaunchLine configuration
 # See https://github.com/mikejhill/launchline#configuration-reference
 
+# Merge shared files; this file overrides them. Must stay above [settings].
+# includes = ["~/shared/launchline.toml"]
+
 [settings]
 # title = "LaunchLine"
 # banner = ""           # right-aligned header label, e.g. the host name
@@ -186,10 +189,7 @@ description = "PowerShell 7"
 
     @staticmethod
     def load(config_path: Path) -> LaunchLineConfig:
-        """Load and validate a TOML config file.
-
-        Reads the file, validates all settings and entries, and returns
-        a fully populated :class:`LaunchLineConfig`.
+        """Load and validate a TOML config file and the files it includes.
 
         Args:
             config_path: Path to the TOML file.
@@ -198,15 +198,48 @@ description = "PowerShell 7"
             A validated ``LaunchLineConfig`` instance.
 
         Raises:
-            ConfigurationError: If the file contains invalid TOML,
-                unknown setting values, or malformed entries.
+            ConfigurationError: If a file contains invalid TOML, unknown
+                setting values, malformed entries, or unusable includes.
         """
-        try:
-            with config_path.open("rb") as stream:
-                raw = ConfigLoader._table(tomllib.load(stream), "config")
-        except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
-            raise ConfigurationError(f"Invalid TOML in {config_path}: {exc}") from exc
+        return ConfigLoader._validate(LayeredConfig(config_path))
 
+    @staticmethod
+    def check(config_path: Path) -> str:
+        """Validate a config file and describe where its values came from.
+
+        Args:
+            config_path: Path to the TOML file.
+
+        Returns:
+            The text printed by ``--check-config``.
+
+        Raises:
+            ConfigurationError: If the configuration is invalid.
+        """
+        layers = LayeredConfig(config_path)
+        config = ConfigLoader._validate(layers)
+        summary = f"Configuration valid: {len(config.entries)} entries"
+        return "\n".join(part for part in (summary, layers.report()) if part)
+
+    @staticmethod
+    def _validate(layers: LayeredConfig) -> LaunchLineConfig:
+        """Validate merged values, naming the responsible files on failure."""
+        try:
+            return ConfigLoader._build(layers.plain())
+        except ConfigurationError as exc:
+            if len(layers.files) == 1:
+                raise
+            for fragment, origin in layers.fragments():
+                try:
+                    ConfigLoader._build(fragment)
+                except ConfigurationError:
+                    raise ConfigurationError(f"{exc} ({origin})") from exc
+            files = ", ".join(str(path) for path in layers.files)
+            raise ConfigurationError(f"{exc} (merged from {files})") from exc
+
+    @staticmethod
+    def _build(raw: dict[str, object]) -> LaunchLineConfig:
+        """Convert merged TOML values into a validated configuration."""
         settings = ConfigLoader._table(raw.get("settings", {}), "settings")
         title = ConfigLoader._value(settings, "title", "LaunchLine", str)
         on_exit = ConfigLoader._value(settings, "on_exit", "restart", str)

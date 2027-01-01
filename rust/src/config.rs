@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::error::LaunchLineError;
+use crate::layers::LayeredConfig;
 use crate::util::expand_tilde;
 
 // -- Public config types ---------------------------------------------------
@@ -103,7 +104,8 @@ struct RawMenu {
 
 #[derive(Deserialize)]
 struct RawProvider {
-    command: String,
+    // Optional because an override in an including file may omit it.
+    command: Option<String>,
     args: Option<Vec<String>>,
     env: Option<HashMap<String, String>>,
     working_directory: Option<String>,
@@ -126,6 +128,9 @@ pub const BANNER_COLORS: &[&str] = &[
 const STARTER_CONFIG: &str = "\
 # LaunchLine configuration
 # See https://github.com/mikejhill/launchline#configuration-reference
+
+# Merge shared files; this file overrides them. Must stay above [settings].
+# includes = [\"~/shared/launchline.toml\"]
 
 [settings]
 # title = \"LaunchLine\"
@@ -188,18 +193,60 @@ impl ConfigLoader {
         Self::create_default()
     }
 
-    /// Load and validate a TOML config file.
+    /// Load and validate a TOML config file and the files it includes.
     pub fn load(config_path: &Path) -> Result<LaunchLineConfig, LaunchLineError> {
-        let content = fs::read_to_string(config_path).map_err(|e| {
-            LaunchLineError::Configuration(format!("Cannot read {}: {e}", config_path.display()))
-        })?;
+        Self::validate(&Self::read(config_path)?)
+    }
 
-        let raw: RawConfig = toml::from_str(&content).map_err(|e| {
-            LaunchLineError::Configuration(format!(
-                "Invalid TOML in {}: {e}",
-                config_path.display()
-            ))
-        })?;
+    /// Validate a config file and return the text printed by `--check-config`,
+    /// including which file each value came from when files are included.
+    pub fn check(config_path: &Path) -> Result<String, LaunchLineError> {
+        let layers = Self::read(config_path)?;
+        let config = Self::validate(&layers)?;
+        let mut text = format!("Configuration valid: {} entries", config.entries.len());
+        let report = layers.report();
+        if !report.is_empty() {
+            text.push('\n');
+            text.push_str(&report);
+        }
+        Ok(text)
+    }
+
+    fn read(config_path: &Path) -> Result<LayeredConfig, LaunchLineError> {
+        LayeredConfig::read(config_path, |text| {
+            toml::from_str::<RawConfig>(text)
+                .map(drop)
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    /// Validate merged values, naming the responsible files on failure.
+    fn validate(layers: &LayeredConfig) -> Result<LaunchLineConfig, LaunchLineError> {
+        Self::build(layers.plain()).map_err(|error| {
+            if layers.files.len() == 1 {
+                return error;
+            }
+            let origin = layers
+                .fragments()
+                .into_iter()
+                .find(|(fragment, _)| Self::build(fragment.clone()).is_err())
+                .map(|(_, origin)| origin)
+                .unwrap_or_else(|| {
+                    let files: Vec<_> = layers
+                        .files
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect();
+                    format!("merged from {}", files.join(", "))
+                });
+            LaunchLineError::Configuration(format!("{error} ({origin})"))
+        })
+    }
+
+    /// Convert merged TOML values into a validated configuration.
+    fn build(value: toml::Value) -> Result<LaunchLineConfig, LaunchLineError> {
+        let raw = RawConfig::deserialize(value)
+            .map_err(|error| LaunchLineError::Configuration(format!("Invalid TOML: {error}")))?;
 
         let settings = raw.settings.unwrap_or(RawSettings {
             title: None,
@@ -483,6 +530,11 @@ impl ConfigLoader {
                 "A provider must be an executable command.".into(),
             ));
         }
+        let Some(command) = raw.command else {
+            return Err(LaunchLineError::Configuration(
+                "A provider requires a command.".into(),
+            ));
+        };
         let timeout_seconds = raw.timeout_seconds.unwrap_or(10);
         if !(1..=300).contains(&timeout_seconds) {
             return Err(LaunchLineError::Configuration(
@@ -491,7 +543,7 @@ impl ConfigLoader {
         }
         let entry = RawEntry {
             name: Some("menu provider".into()),
-            command: Some(raw.command),
+            command: Some(command),
             args: raw.args,
             env: raw.env,
             working_directory: raw.working_directory,

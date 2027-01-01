@@ -42,6 +42,21 @@ fn main() {
 
     init_logging(&args.log_level);
 
+    if args.check_config {
+        match ConfigLoader::resolve_path(args.config.as_deref())
+            .and_then(|path| ConfigLoader::check(&path))
+        {
+            Ok(report) => {
+                println!("{report}");
+                return;
+            }
+            Err(e) => {
+                eprintln!("Error: {e}");
+                process::exit(1);
+            }
+        }
+    }
+
     let config = match load_config(&args) {
         Ok(c) => c,
         Err(e) => {
@@ -50,10 +65,6 @@ fn main() {
         }
     };
 
-    if args.check_config {
-        println!("Configuration valid: {} entries", config.entries.len());
-        return;
-    }
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         eprintln!(
             "Error: Interactive mode requires a terminal; use --check-config to validate configuration."

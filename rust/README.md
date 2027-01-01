@@ -98,7 +98,8 @@ Resolution order: `--config` flag > `LAUNCHLINE_CONFIG` env var > default path.
 ## Configuration Reference
 
 Config file format is [TOML](https://toml.io). The file has an optional
-`[settings]` table and either nonempty `[[entries]]` or a root `[provider]`.
+`[settings]` table and either nonempty `[[entries]]` or a root `[provider]`. It can
+also [include other files](#includes).
 
 ### `[settings]`
 
@@ -130,6 +131,74 @@ Each `[[entries]]` table defines a command or a submenu:
 | `env`               | table           | no       | `{}`    | Extra environment variables (`KEY = "value"`)                  |
 | `id`                | string          | no       | `""`    | Stable per-menu identity for refreshed selection |
 | `menu`              | table           | no       | -       | Submenu declaration, exclusive with command fields |
+
+### `includes`
+
+List shared files to build a configuration from several files, for example one
+menu used on two machines:
+
+```toml
+# Must be at the top, above the first [table].
+includes = ["~/dotfiles/launchline/shared.toml"]
+
+[settings]
+banner = "laptop"
+
+# Add an entry, placed right after an included one.
+[[entries]]
+name = "Shell on desktop"
+command = "ssh"
+args = ["desktop"]
+after = "PowerShell"
+
+# Override one field of an included entry; the rest and its position stay.
+[[entries]]
+name = "Claude Code"
+working_directory = "~/work"
+
+# Leave an included entry out on this machine.
+[[entries]]
+name = "GitHub Copilot CLI"
+hidden = true
+```
+
+Files are read at every start, and LaunchLine never writes to them.
+
+**Paths.** `~` is the home directory. Relative paths start from the file that
+contains them. An included file can include others. A missing file or a loop is
+an error.
+
+**Priority.** A file overrides everything it includes, and a later include
+overrides an earlier one. A file reached more than once is applied once, at its
+first position.
+
+**Merging.** Tables merge key by key (`[settings]`, `[provider]`, entries, `env`
+and `menu`). Any other value, including `args`, is replaced as a whole. An entry
+that changes `command` therefore keeps the included `args` unless it sets its own.
+
+**Matching.** An entry overrides the included entry with the same `id`.
+Otherwise it overrides the one with the same `name`, unless both have different
+ids. Submenu entries match within their own submenu.
+
+**Order.** Included entries come first, in their own order, and overrides keep
+their position. New entries follow in file order. Number keys follow the
+resulting menu.
+
+| Key      | Type   | Description                                                          |
+| -------- | ------ | -------------------------------------------------------------------- |
+| `before` | string | Place the entry directly before the entry with this `id` or `name`   |
+| `after`  | string | Place the entry directly after the entry with this `id` or `name`    |
+| `hidden` | bool   | `true` leaves the entry out; a later file can set it back to `false` |
+
+`before` and `after` can name an included entry, even a hidden one, or an entry
+higher up in the same file. These three keys work in any configuration file, but
+not in provider output.
+
+`launchline --check-config` lists the files and shows which one each setting,
+entry and overridden field came from.
+
+Versions before includes existed ignore the `includes` key, so upgrade every
+machine before you split its configuration.
 
 ### Validation Rules
 

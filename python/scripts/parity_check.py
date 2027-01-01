@@ -65,10 +65,38 @@ class ParityCheck:
                 evidence.append(
                     {"case": name, "python": results[0], "rust": results[1]}
                 )
+            ParityCheck._compare_includes(native, directory)
         root = Path(__file__).resolve().parents[1]
         (root / "docs/validation/parity.json").write_text(
             json.dumps(evidence, indent=2), encoding="utf-8"
         )
+
+    @staticmethod
+    def _compare_includes(native: str, directory: Path) -> None:
+        """Require identical origin reports and acceptance for layered configs."""
+        fixtures = Path(__file__).resolve().parents[1] / "tests/fixtures"
+        data = json.loads((fixtures / "includes-contract.json").read_text("utf-8"))
+        for case in data["cases"]:
+            home = directory / f"includes-{case['name']}"
+            for name, text in case["files"].items():
+                path = home / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+            outputs = []
+            for command in [[sys.executable, "-m", "launchline"], [native]]:
+                result = subprocess.run(
+                    [*command, "--check-config", "--config", str(home / "config.toml")],
+                    cwd=directory,
+                    env={**os.environ, "HOME": str(home), "USERPROFILE": str(home)},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=15,
+                )
+                expected = 1 if "error" in case else 0
+                assert result.returncode == expected, (case["name"], result.stderr)
+                outputs.append(result.stdout)
+            assert outputs[0] == outputs[1], (case["name"], outputs)
 
 
 if __name__ == "__main__":
