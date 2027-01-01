@@ -876,7 +876,7 @@ impl<'a> LaunchLineUI<'a> {
         let cwd = std::env::current_dir()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default();
-        let home = dirs::home_dir()
+        let home = crate::util::home_dir()
             .map(|h| h.to_string_lossy().to_string())
             .unwrap_or_default();
         let display_cwd = if !home.is_empty() && cwd.starts_with(&home) {

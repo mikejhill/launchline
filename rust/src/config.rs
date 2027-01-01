@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::error::LaunchLineError;
-use crate::util::expand_tilde;
+use crate::layers::LayeredConfig;
+use crate::util::{expand_tilde, home_dir};
 
 // -- Public config types ---------------------------------------------------
 
@@ -103,7 +104,8 @@ struct RawMenu {
 
 #[derive(Deserialize)]
 struct RawProvider {
-    command: String,
+    // Optional because an override in an including file may omit it.
+    command: Option<String>,
     args: Option<Vec<String>>,
     env: Option<HashMap<String, String>>,
     working_directory: Option<String>,
@@ -117,6 +119,7 @@ struct RawProvider {
 pub struct ConfigLoader;
 
 const ENV_VAR_NAME: &str = "LAUNCHLINE_CONFIG";
+const INVALID_VALUE: &str = "Invalid value";
 const VALID_ON_EXIT: &[&str] = &["restart", "exit"];
 /// Permitted `banner_color` values.
 pub const BANNER_COLORS: &[&str] = &[
@@ -126,6 +129,9 @@ pub const BANNER_COLORS: &[&str] = &[
 const STARTER_CONFIG: &str = "\
 # LaunchLine configuration
 # See https://github.com/mikejhill/launchline#configuration-reference
+
+# Merge shared files; this file overrides them. Must stay above [settings].
+# includes = [\"~/shared/launchline.toml\"]
 
 [settings]
 # title = \"LaunchLine\"
@@ -143,13 +149,20 @@ command = \"pwsh\"
 description = \"PowerShell 7\"
 ";
 
+/// Drop a leading "Entry N", which differs when an entry is validated alone.
+fn unnumbered(message: &str) -> &str {
+    message.strip_prefix("Entry ").map_or(message, |rest| {
+        rest.trim_start_matches(|c: char| c.is_ascii_digit())
+    })
+}
+
 impl ConfigLoader {
     /// Return the default config path: ~/.config/launchline/config.toml
     ///
     /// Uses `~/.config` on all platforms to match the Python version's behavior
     /// and ensure config file compatibility across the transition.
     pub fn default_path() -> Option<PathBuf> {
-        dirs::home_dir().map(|h| h.join(".config").join("launchline").join("config.toml"))
+        home_dir().map(|h| h.join(".config").join("launchline").join("config.toml"))
     }
 
     /// Resolve the config file path using priority:
@@ -188,18 +201,65 @@ impl ConfigLoader {
         Self::create_default()
     }
 
-    /// Load and validate a TOML config file.
+    /// Load and validate a TOML config file and the files it includes.
     pub fn load(config_path: &Path) -> Result<LaunchLineConfig, LaunchLineError> {
-        let content = fs::read_to_string(config_path).map_err(|e| {
-            LaunchLineError::Configuration(format!("Cannot read {}: {e}", config_path.display()))
-        })?;
+        Self::validate(&LayeredConfig::read(config_path)?)
+    }
 
-        let raw: RawConfig = toml::from_str(&content).map_err(|e| {
-            LaunchLineError::Configuration(format!(
-                "Invalid TOML in {}: {e}",
-                config_path.display()
-            ))
-        })?;
+    /// Validate a config file and return the text printed by `--check-config`,
+    /// including which file each value came from when files are included.
+    pub fn check(config_path: &Path) -> Result<String, LaunchLineError> {
+        let layers = LayeredConfig::read(config_path)?;
+        let config = Self::validate(&layers)?;
+        let mut text = format!("Configuration valid: {} entries", config.entries.len());
+        let report = layers.report();
+        if !report.is_empty() {
+            text.push('\n');
+            text.push_str(&report);
+        }
+        Ok(text)
+    }
+
+    /// Validate merged values, naming the responsible files on failure.
+    fn validate(layers: &LayeredConfig) -> Result<LaunchLineConfig, LaunchLineError> {
+        Self::build(layers.plain()).map_err(|error| {
+            let message = error.to_string();
+            if layers.files.len() == 1 {
+                // A file on its own can report the line of a type error.
+                return match toml::from_str::<RawConfig>(&layers.text) {
+                    Err(located) if message.starts_with(INVALID_VALUE) && !layers.trimmed => {
+                        LaunchLineError::Configuration(format!(
+                            "Invalid TOML in {}: {located}",
+                            layers.files[0].display()
+                        ))
+                    }
+                    _ => error,
+                };
+            }
+            let origin = layers
+                .fragments()
+                .into_iter()
+                .find(|(fragment, _)| {
+                    Self::build(fragment.clone())
+                        .is_err_and(|error| unnumbered(&error.to_string()) == unnumbered(&message))
+                })
+                .map(|(_, origin)| origin)
+                .unwrap_or_else(|| {
+                    let files: Vec<_> = layers
+                        .files
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect();
+                    format!("merged from {}", files.join(", "))
+                });
+            LaunchLineError::Configuration(format!("{} ({origin})", message.trim_end()))
+        })
+    }
+
+    /// Convert merged TOML values into a validated configuration.
+    fn build(value: toml::Value) -> Result<LaunchLineConfig, LaunchLineError> {
+        let raw = RawConfig::deserialize(value)
+            .map_err(|error| LaunchLineError::Configuration(format!("{INVALID_VALUE}: {error}")))?;
 
         let settings = raw.settings.unwrap_or(RawSettings {
             title: None,
@@ -483,6 +543,11 @@ impl ConfigLoader {
                 "A provider must be an executable command.".into(),
             ));
         }
+        let Some(command) = raw.command else {
+            return Err(LaunchLineError::Configuration(
+                "A provider requires a command.".into(),
+            ));
+        };
         let timeout_seconds = raw.timeout_seconds.unwrap_or(10);
         if !(1..=300).contains(&timeout_seconds) {
             return Err(LaunchLineError::Configuration(
@@ -491,7 +556,7 @@ impl ConfigLoader {
         }
         let entry = RawEntry {
             name: Some("menu provider".into()),
-            command: Some(raw.command),
+            command: Some(command),
             args: raw.args,
             env: raw.env,
             working_directory: raw.working_directory,

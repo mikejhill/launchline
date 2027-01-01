@@ -1,0 +1,674 @@
+{
+  "cases": [
+    {
+      "name": "single-file-unchanged",
+      "files": {
+        "config.toml": "[[entries]]\nname = \"X\"\ncommand = \"x\"\n[[entries]]\nname = \"X\"\ncommand = \"y\"\n"
+      },
+      "entries": [
+        "X: x",
+        "X: y"
+      ],
+      "report": [
+        "Configuration valid: 2 entries"
+      ]
+    },
+    {
+      "name": "empty-includes",
+      "files": {
+        "config.toml": "includes = []\n[[entries]]\nname = \"X\"\ncommand = \"x\"\n"
+      },
+      "entries": [
+        "X: x"
+      ]
+    },
+    {
+      "name": "settings-merge-by-key",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[settings]\nbanner = \"HOST\"\ntitle = \"T\"\n",
+        "shared.toml": "[settings]\nbanner = \"shared\"\ntitle = \"T\"\nshow_exit = false\n[[entries]]\nname = \"A\"\ncommand = \"a\"\n"
+      },
+      "entries": [
+        "A: a"
+      ],
+      "report": [
+        "Configuration valid: 1 entries",
+        "Files, later ones override earlier ones:",
+        "  [1] {dir}/shared.toml",
+        "  [2] {dir}/config.toml",
+        "Settings:",
+        "  banner [2]",
+        "  show_exit [1]",
+        "  title [1]",
+        "Entries:",
+        "  1. A [1]"
+      ]
+    },
+    {
+      "name": "new-entries-follow-included",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"D\"\ncommand = \"d\"\n[[entries]]\nname = \"E\"\ncommand = \"e\"\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "entries": [
+        "A: a",
+        "B: b -x",
+        "C: c",
+        "D: d",
+        "E: e"
+      ]
+    },
+    {
+      "name": "override-keeps-position-and-other-fields",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"B\"\ncommand = \"bb\"\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "entries": [
+        "A: a",
+        "B: bb -x",
+        "C: c"
+      ],
+      "report": [
+        "Configuration valid: 3 entries",
+        "Files, later ones override earlier ones:",
+        "  [1] {dir}/shared.toml",
+        "  [2] {dir}/config.toml",
+        "Entries:",
+        "  1. A [1]",
+        "  2. B [1]; command [2]",
+        "  3. C [1]"
+      ]
+    },
+    {
+      "name": "override-replaces-args",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"B\"\nargs = [\"-y\", \"-z\"]\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "entries": [
+        "A: a",
+        "B: b -y -z",
+        "C: c"
+      ]
+    },
+    {
+      "name": "override-by-id-renames",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nid = \"k\"\nname = \"New\"\n",
+        "shared.toml": "[[entries]]\nname = \"Old\"\ncommand = \"a\"\nid = \"k\"\n"
+      },
+      "entries": [
+        "New: a"
+      ]
+    },
+    {
+      "name": "name-matches-entry-with-id",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"Old\"\ncommand = \"b\"\n",
+        "shared.toml": "[[entries]]\nname = \"Old\"\ncommand = \"a\"\nid = \"k\"\n"
+      },
+      "entries": [
+        "Old: b"
+      ]
+    },
+    {
+      "name": "different-ids-are-different-entries",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"Old\"\ncommand = \"b\"\nid = \"z\"\n",
+        "shared.toml": "[[entries]]\nname = \"Old\"\ncommand = \"a\"\nid = \"k\"\n"
+      },
+      "entries": [
+        "Old: a",
+        "Old: b"
+      ]
+    },
+    {
+      "name": "after-and-before",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"D\"\ncommand = \"d\"\nafter = \"A\"\n[[entries]]\nname = \"E\"\ncommand = \"e\"\nbefore = \"A\"\n[[entries]]\nname = \"F\"\ncommand = \"f\"\nafter = \"D\"\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "entries": [
+        "E: e",
+        "A: a",
+        "D: d",
+        "F: f",
+        "B: b -x",
+        "C: c"
+      ]
+    },
+    {
+      "name": "move-an-override",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"C\"\nbefore = \"A\"\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "entries": [
+        "C: c",
+        "A: a",
+        "B: b -x"
+      ]
+    },
+    {
+      "name": "anchor-prefers-id",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"D\"\ncommand = \"d\"\nbefore = \"k\"\n",
+        "shared.toml": "[[entries]]\nname = \"k\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nid = \"k\"\n"
+      },
+      "entries": [
+        "k: a",
+        "D: d",
+        "B: b"
+      ]
+    },
+    {
+      "name": "hide",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"B\"\nhidden = true\n[[entries]]\nname = \"D\"\ncommand = \"d\"\nafter = \"B\"\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "entries": [
+        "A: a",
+        "D: d",
+        "C: c"
+      ],
+      "report": [
+        "Configuration valid: 3 entries",
+        "Files, later ones override earlier ones:",
+        "  [1] {dir}/shared.toml",
+        "  [2] {dir}/config.toml",
+        "Entries:",
+        "  1. A [1]",
+        "  2. D [2]",
+        "  3. C [1]",
+        "Hidden:",
+        "  B [2]"
+      ]
+    },
+    {
+      "name": "unhide",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"A\"\nhidden = false\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\nhidden = true\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nhidden = true\n"
+      },
+      "entries": [
+        "A: a"
+      ]
+    },
+    {
+      "name": "env-merges-by-key",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"A\"\nenv = { Y = \"2\" }\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\nenv = { X = \"1\", Y = \"1\" }\n"
+      },
+      "entries": [
+        "A: a X=1 Y=2"
+      ],
+      "report": [
+        "Configuration valid: 1 entries",
+        "Files, later ones override earlier ones:",
+        "  [1] {dir}/shared.toml",
+        "  [2] {dir}/config.toml",
+        "Entries:",
+        "  1. A [1]; env.Y [2]"
+      ]
+    },
+    {
+      "name": "submenu-entries-merge",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"M\"\n[[entries.menu.entries]]\nname = \"S2\"\nhidden = true\n[[entries.menu.entries]]\nname = \"S3\"\ncommand = \"s3\"\nbefore = \"S1\"\n",
+        "shared.toml": "[[entries]]\nname = \"M\"\n[[entries.menu.entries]]\nname = \"S1\"\ncommand = \"s1\"\n[[entries.menu.entries]]\nname = \"S2\"\ncommand = \"s2\"\n"
+      },
+      "entries": [
+        "M > S3: s3",
+        "M > S1: s1"
+      ],
+      "report": [
+        "Configuration valid: 1 entries",
+        "Files, later ones override earlier ones:",
+        "  [1] {dir}/shared.toml",
+        "  [2] {dir}/config.toml",
+        "Entries:",
+        "  1. M [1]; menu.S3 [2]"
+      ]
+    },
+    {
+      "name": "empty-table-overrides-nothing",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[settings]\n[[entries]]\nname = \"A\"\nenv = {}\n",
+        "shared.toml": "[settings]\ntitle = \"T\"\n[[entries]]\nname = \"A\"\ncommand = \"a\"\nenv = { X = \"1\" }\n"
+      },
+      "entries": [
+        "A: a X=1"
+      ]
+    },
+    {
+      "name": "hide-submenu",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"M\"\nhidden = true\n",
+        "shared.toml": "[[entries]]\nname = \"M\"\n[entries.menu]\n[[entries]]\nname = \"A\"\ncommand = \"a\"\n"
+      },
+      "entries": [
+        "A: a"
+      ]
+    },
+    {
+      "name": "later-include-wins",
+      "files": {
+        "config.toml": "includes = [\"one.toml\", \"two.toml\"]\n",
+        "one.toml": "[[entries]]\nname = \"A\"\ncommand = \"one\"\n",
+        "two.toml": "[[entries]]\nname = \"A\"\ncommand = \"two\"\n"
+      },
+      "entries": [
+        "A: two"
+      ]
+    },
+    {
+      "name": "paths-are-relative-to-the-including-file",
+      "files": {
+        "config.toml": "includes = [\"sub/one.toml\"]\n",
+        "sub/one.toml": "includes = [\"two.toml\", \"../three.toml\"]\n[[entries]]\nname = \"A\"\ncommand = \"one\"\n",
+        "sub/two.toml": "[[entries]]\nname = \"B\"\ncommand = \"two\"\n",
+        "three.toml": "[[entries]]\nname = \"C\"\ncommand = \"three\"\n"
+      },
+      "entries": [
+        "B: two",
+        "C: three",
+        "A: one"
+      ]
+    },
+    {
+      "name": "shared-base-is-applied-once",
+      "files": {
+        "config.toml": "includes = [\"left.toml\", \"right.toml\"]\n",
+        "left.toml": "includes = [\"base.toml\"]\n[[entries]]\nname = \"A\"\ncommand = \"left\"\n",
+        "right.toml": "includes = [\"base.toml\"]\n[[entries]]\nname = \"B\"\ncommand = \"right\"\n",
+        "base.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\n"
+      },
+      "entries": [
+        "A: left",
+        "B: right"
+      ]
+    },
+    {
+      "name": "home-path",
+      "files": {
+        "config.toml": "includes = [\"~/menu/shared.toml\"]\n",
+        "menu/shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n"
+      },
+      "entries": [
+        "A: a"
+      ]
+    },
+    {
+      "name": "marked-block-at-end",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[settings]\nbanner = \"HOST\"\n\n# BEGIN managed\n[[entries]]\nname = \"Remote\"\ncommand = \"ssh\"\nargs = [\"host.example\"]\nbefore = \"B\"\n# END managed\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "entries": [
+        "A: a",
+        "Remote: ssh host.example",
+        "B: b -x",
+        "C: c"
+      ]
+    },
+    {
+      "name": "missing-include",
+      "files": {
+        "config.toml": "includes = [\"gone.toml\"]\n[[entries]]\nname = \"X\"\ncommand = \"x\"\n"
+      },
+      "error": [
+        "Included file not found: {dir}/gone.toml (included by {dir}/config.toml)"
+      ]
+    },
+    {
+      "name": "self-include",
+      "files": {
+        "config.toml": "includes = [\"config.toml\"]\n"
+      },
+      "error": [
+        "Include loop: ",
+        "config.toml -> "
+      ]
+    },
+    {
+      "name": "include-loop",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n",
+        "shared.toml": "includes = [\"config.toml\"]\n"
+      },
+      "error": [
+        "Include loop: ",
+        "shared.toml -> "
+      ]
+    },
+    {
+      "name": "includes-not-a-list",
+      "files": {
+        "config.toml": "includes = \"shared.toml\"\n[[entries]]\nname = \"X\"\ncommand = \"x\"\n"
+      },
+      "error": [
+        "'includes' must be a list of paths in {dir}/config.toml."
+      ]
+    },
+    {
+      "name": "includes-wrong-item",
+      "files": {
+        "config.toml": "includes = [1]\n[[entries]]\nname = \"X\"\ncommand = \"x\"\n"
+      },
+      "error": [
+        "'includes' must be a list of paths in {dir}/config.toml."
+      ]
+    },
+    {
+      "name": "includes-below-settings",
+      "files": {
+        "config.toml": "[settings]\nincludes = [\"shared.toml\"]\n[[entries]]\nname = \"X\"\ncommand = \"x\"\n"
+      },
+      "error": [
+        "'includes' must be at the top of {dir}/config.toml, before the first [table]."
+      ]
+    },
+    {
+      "name": "includes-below-entry",
+      "files": {
+        "config.toml": "[[entries]]\nname = \"X\"\ncommand = \"x\"\nincludes = [\"shared.toml\"]\n"
+      },
+      "error": [
+        "'includes' must be at the top of {dir}/config.toml, before the first [table]."
+      ]
+    },
+    {
+      "name": "invalid-toml-names-included-file",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"X\"\ncommand = \"x\"\n",
+        "shared.toml": "= broken"
+      },
+      "error": [
+        "Invalid TOML in {dir}/shared.toml"
+      ]
+    },
+    {
+      "name": "invalid-setting-names-its-file",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[settings]\ntitle = \"T\"\n",
+        "shared.toml": "[settings]\nbanner_color = \"orange\"\n[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "Invalid banner_color value: 'orange'",
+        "('banner_color' in {dir}/shared.toml)"
+      ]
+    },
+    {
+      "name": "override-corrects-type",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[settings]\ntitle = \"T\"\n[[entries]]\nname = \"A\"\ncommand = \"a\"\n",
+        "shared.toml": "[settings]\ntitle = 12\n[[entries]]\nname = \"A\"\ncommand = 1\n"
+      },
+      "entries": [
+        "A: a"
+      ]
+    },
+    {
+      "name": "hidden-entry-types-are-ignored",
+      "files": {
+        "config.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = 5\nhidden = true\n"
+      },
+      "entries": [
+        "A: a"
+      ]
+    },
+    {
+      "name": "sixteen-files-deep",
+      "files": {
+        "config.toml": "includes = [\"1.toml\"]\n",
+        "1.toml": "includes = [\"2.toml\"]\n",
+        "2.toml": "includes = [\"3.toml\"]\n",
+        "3.toml": "includes = [\"4.toml\"]\n",
+        "4.toml": "includes = [\"5.toml\"]\n",
+        "5.toml": "includes = [\"6.toml\"]\n",
+        "6.toml": "includes = [\"7.toml\"]\n",
+        "7.toml": "includes = [\"8.toml\"]\n",
+        "8.toml": "includes = [\"9.toml\"]\n",
+        "9.toml": "includes = [\"10.toml\"]\n",
+        "10.toml": "includes = [\"11.toml\"]\n",
+        "11.toml": "includes = [\"12.toml\"]\n",
+        "12.toml": "includes = [\"13.toml\"]\n",
+        "13.toml": "includes = [\"14.toml\"]\n",
+        "14.toml": "includes = [\"15.toml\"]\n",
+        "15.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n"
+      },
+      "entries": [
+        "A: a"
+      ]
+    },
+    {
+      "name": "seventeen-files-deep",
+      "files": {
+        "config.toml": "includes = [\"1.toml\"]\n",
+        "1.toml": "includes = [\"2.toml\"]\n",
+        "2.toml": "includes = [\"3.toml\"]\n",
+        "3.toml": "includes = [\"4.toml\"]\n",
+        "4.toml": "includes = [\"5.toml\"]\n",
+        "5.toml": "includes = [\"6.toml\"]\n",
+        "6.toml": "includes = [\"7.toml\"]\n",
+        "7.toml": "includes = [\"8.toml\"]\n",
+        "8.toml": "includes = [\"9.toml\"]\n",
+        "9.toml": "includes = [\"10.toml\"]\n",
+        "10.toml": "includes = [\"11.toml\"]\n",
+        "11.toml": "includes = [\"12.toml\"]\n",
+        "12.toml": "includes = [\"13.toml\"]\n",
+        "13.toml": "includes = [\"14.toml\"]\n",
+        "14.toml": "includes = [\"15.toml\"]\n",
+        "15.toml": "includes = [\"16.toml\"]\n",
+        "16.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n"
+      },
+      "error": [
+        "Includes may be nested at most 16 files deep; {dir}/16.toml is deeper."
+      ]
+    },
+    {
+      "name": "type-error-names-its-file",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[settings]\nbanner = \"x\"\n",
+        "shared.toml": "[settings]\ntitle = 12\n[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "('title' in {dir}/shared.toml)"
+      ]
+    },
+    {
+      "name": "error-and-file-belong-together",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[settings]\non_exit = \"retry\"\n",
+        "shared.toml": "[settings]\nbanner_color = \"orange\"\n[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "Invalid on_exit value: 'retry'",
+        "('on_exit' in {dir}/config.toml)"
+      ]
+    },
+    {
+      "name": "second-entry-error",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"D\"\ncommand = \"d\"\nenv = { \"A=B\" = \"x\" }\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "Entry 4: ",
+        "(entry 'D' in {dir}/config.toml)"
+      ]
+    },
+    {
+      "name": "named-home-is-literal",
+      "files": {
+        "config.toml": "includes = [\"~nobody/x.toml\"]\n"
+      },
+      "error": [
+        "Included file not found: {dir}/~nobody/x.toml"
+      ]
+    },
+    {
+      "name": "incomplete-entry-names-its-file",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"Gone\"\nargs = [\"-x\"]\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "'name' and 'command' are required.",
+        "(entry 'Gone' in {dir}/config.toml)"
+      ]
+    },
+    {
+      "name": "hide-without-match",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"Gone\"\nhidden = true\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "Hidden entry 'Gone' in {dir}/config.toml matches no included entry."
+      ]
+    },
+    {
+      "name": "hidden-type",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"A\"\nhidden = \"yes\"\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "Entry 'A': 'hidden' must be a bool in {dir}/config.toml."
+      ]
+    },
+    {
+      "name": "anchor-without-match",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"D\"\ncommand = \"d\"\nafter = \"Gone\"\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "Entry 'D' in {dir}/config.toml: after = 'Gone' matches no included entry and no entry above it."
+      ]
+    },
+    {
+      "name": "anchor-to-itself",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"D\"\ncommand = \"d\"\nafter = \"D\"\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "after = 'D' matches no included entry"
+      ]
+    },
+    {
+      "name": "anchor-ambiguous",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"D\"\ncommand = \"d\"\nafter = \"A\"\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"x\"\n[[entries]]\nname = \"A\"\ncommand = \"y\"\n"
+      },
+      "error": [
+        "after = 'A' matches more than one entry."
+      ]
+    },
+    {
+      "name": "anchor-both",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"D\"\ncommand = \"d\"\nafter = \"A\"\nbefore = \"B\"\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "Entry 'D' must set 'before' or 'after', not both, in {dir}/config.toml."
+      ]
+    },
+    {
+      "name": "anchor-type",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"D\"\ncommand = \"d\"\nafter = 1\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "Entry 'D': 'after' must be an entry id or name in {dir}/config.toml."
+      ]
+    },
+    {
+      "name": "override-ambiguous",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"A\"\ncommand = \"z\"\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"x\"\n[[entries]]\nname = \"A\"\ncommand = \"y\"\n"
+      },
+      "error": [
+        "Entry 'A' in {dir}/config.toml matches more than one included entry; give them unique ids."
+      ]
+    },
+    {
+      "name": "submenu-field-origin",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"M\"\n[[entries.menu.entries]]\nname = \"S\"\ncommand = \"t\"\n",
+        "shared.toml": "[[entries]]\nname = \"M\"\n[[entries.menu.entries]]\nname = \"S\"\ncommand = \"s\"\n"
+      },
+      "entries": [
+        "M > S: t"
+      ],
+      "report": [
+        "Configuration valid: 1 entries",
+        "Files, later ones override earlier ones:",
+        "  [1] {dir}/shared.toml",
+        "  [2] {dir}/config.toml",
+        "Entries:",
+        "  1. M [1]; menu.S.command [2]"
+      ]
+    },
+    {
+      "name": "override-ambiguous-id",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nid = \"k\"\nhidden = true\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"x\"\nid = \"k\"\n[[entries]]\nname = \"B\"\ncommand = \"x\"\nid = \"k\"\n"
+      },
+      "error": [
+        "Entry 'k' in {dir}/config.toml matches more than one included entry; give them unique ids."
+      ]
+    },
+    {
+      "name": "visible-type-error-is-reported",
+      "files": {
+        "config.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\nargs = 5\nhidden = true\n[[entries]]\nname = \"B\"\ncommand = 7\n"
+      },
+      "error": [
+        "str"
+      ]
+    },
+    {
+      "name": "override-twice",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"A\"\ncommand = \"y\"\n[[entries]]\nname = \"A\"\ncommand = \"z\"\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "Two entries override the same included entry 'A' in {dir}/config.toml."
+      ]
+    },
+    {
+      "name": "command-and-menu",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"A\"\n[entries.menu]\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "menu and command fields are exclusive.",
+        "(entry 'A' in {dir}/shared.toml, {dir}/config.toml)"
+      ]
+    },
+    {
+      "name": "provider-and-entries",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[provider]\ncommand = \"p\"\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "must declare entries or provider",
+        "(merged from {dir}/shared.toml, {dir}/config.toml)"
+      ]
+    }
+  ]
+}

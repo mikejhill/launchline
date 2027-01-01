@@ -1,10 +1,16 @@
 use std::path::{Path, PathBuf};
 
+/// The home directory: `HOME`, or `USERPROFILE` on Windows, then the account's
+/// profile. The Python implementation follows the same order.
+pub fn home_dir() -> Option<PathBuf> {
+    std::env::home_dir().filter(|path| !path.as_os_str().is_empty())
+}
+
 /// Expand a leading `~` in a path to the user's home directory.
 pub fn expand_tilde(path: &Path) -> PathBuf {
     let s = path.to_string_lossy();
     if (s == "~" || s.starts_with("~/") || s.starts_with("~\\"))
-        && let Some(home) = dirs::home_dir()
+        && let Some(home) = home_dir()
     {
         let rest = s
             .strip_prefix("~/")
@@ -19,7 +25,7 @@ pub fn expand_tilde(path: &Path) -> PathBuf {
 /// Expand a leading `~` in a string to the user's home directory.
 pub fn expand_tilde_str(s: &str) -> String {
     if (s == "~" || s.starts_with("~/") || s.starts_with("~\\"))
-        && let Some(home) = dirs::home_dir()
+        && let Some(home) = home_dir()
     {
         let rest = s
             .strip_prefix("~/")
