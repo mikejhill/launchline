@@ -14,7 +14,7 @@ keywords = ["terminal", "launcher", "cli", "menu"]
 categories = ["command-line-utilities"]
 
 [dependencies]
-crossterm = "0.28"
+crossterm = "0.29"
 toml = "0.8"
 serde = { version = "1", features = ["derive"] }
 dirs = "6"
