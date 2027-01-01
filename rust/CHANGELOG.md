@@ -3,6 +3,13 @@
 Rust registry versions use reviewed version/changelog PRs. Earlier development
 snapshots remain in Git history; they were not the crates.io releases below.
 
+## [0.5.0](https://github.com/mikejhill/launchline/compare/rust-v0.4.0...rust-v0.5.0) (2027-01-01)
+
+
+### Features
+
+* add includes to share configuration between files ([#55](https://github.com/mikejhill/launchline/issues/55)) ([8d70d4e](https://github.com/mikejhill/launchline/commit/8d70d4e1db2617eb7ad7196ac0c09673081fb478))
+
 ## [0.4.0](https://github.com/mikejhill/launchline/compare/rust-v0.3.1...rust-v0.4.0) (2026-12-29)
 
 
