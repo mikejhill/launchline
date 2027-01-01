@@ -404,6 +404,64 @@
       ]
     },
     {
+      "name": "hidden-entry-types-are-ignored",
+      "files": {
+        "config.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = 5\nhidden = true\n"
+      },
+      "entries": [
+        "A: a"
+      ]
+    },
+    {
+      "name": "sixteen-files-deep",
+      "files": {
+        "config.toml": "includes = [\"1.toml\"]\n",
+        "1.toml": "includes = [\"2.toml\"]\n",
+        "2.toml": "includes = [\"3.toml\"]\n",
+        "3.toml": "includes = [\"4.toml\"]\n",
+        "4.toml": "includes = [\"5.toml\"]\n",
+        "5.toml": "includes = [\"6.toml\"]\n",
+        "6.toml": "includes = [\"7.toml\"]\n",
+        "7.toml": "includes = [\"8.toml\"]\n",
+        "8.toml": "includes = [\"9.toml\"]\n",
+        "9.toml": "includes = [\"10.toml\"]\n",
+        "10.toml": "includes = [\"11.toml\"]\n",
+        "11.toml": "includes = [\"12.toml\"]\n",
+        "12.toml": "includes = [\"13.toml\"]\n",
+        "13.toml": "includes = [\"14.toml\"]\n",
+        "14.toml": "includes = [\"15.toml\"]\n",
+        "15.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n"
+      },
+      "entries": [
+        "A: a"
+      ]
+    },
+    {
+      "name": "seventeen-files-deep",
+      "files": {
+        "config.toml": "includes = [\"1.toml\"]\n",
+        "1.toml": "includes = [\"2.toml\"]\n",
+        "2.toml": "includes = [\"3.toml\"]\n",
+        "3.toml": "includes = [\"4.toml\"]\n",
+        "4.toml": "includes = [\"5.toml\"]\n",
+        "5.toml": "includes = [\"6.toml\"]\n",
+        "6.toml": "includes = [\"7.toml\"]\n",
+        "7.toml": "includes = [\"8.toml\"]\n",
+        "8.toml": "includes = [\"9.toml\"]\n",
+        "9.toml": "includes = [\"10.toml\"]\n",
+        "10.toml": "includes = [\"11.toml\"]\n",
+        "11.toml": "includes = [\"12.toml\"]\n",
+        "12.toml": "includes = [\"13.toml\"]\n",
+        "13.toml": "includes = [\"14.toml\"]\n",
+        "14.toml": "includes = [\"15.toml\"]\n",
+        "15.toml": "includes = [\"16.toml\"]\n",
+        "16.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n"
+      },
+      "error": [
+        "Includes may be nested at most 16 files deep; {dir}/16.toml is deeper."
+      ]
+    },
+    {
       "name": "type-error-names-its-file",
       "files": {
         "config.toml": "includes = [\"shared.toml\"]\n[settings]\nbanner = \"x\"\n",

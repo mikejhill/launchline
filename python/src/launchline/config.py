@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -233,10 +234,15 @@ description = "PowerShell 7"
                 try:
                     ConfigLoader._build(fragment)
                 except ConfigurationError as found:
-                    if str(found) == str(exc):
+                    if ConfigLoader._unnumbered(found) == ConfigLoader._unnumbered(exc):
                         raise ConfigurationError(f"{exc} ({origin})") from exc
             files = ", ".join(str(path) for path in layers.files)
             raise ConfigurationError(f"{exc} (merged from {files})") from exc
+
+    @staticmethod
+    def _unnumbered(error: ConfigurationError) -> str:
+        """Drop a leading "Entry N", which differs for an entry validated alone."""
+        return re.sub(r"^Entry \d+", "", str(error))
 
     @staticmethod
     def _build(raw: dict[str, object]) -> LaunchLineConfig:

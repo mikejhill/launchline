@@ -119,6 +119,7 @@ struct RawProvider {
 pub struct ConfigLoader;
 
 const ENV_VAR_NAME: &str = "LAUNCHLINE_CONFIG";
+const INVALID_VALUE: &str = "Invalid value";
 const VALID_ON_EXIT: &[&str] = &["restart", "exit"];
 /// Permitted `banner_color` values.
 pub const BANNER_COLORS: &[&str] = &[
@@ -147,6 +148,13 @@ name = \"PowerShell\"
 command = \"pwsh\"
 description = \"PowerShell 7\"
 ";
+
+/// Drop a leading "Entry N", which differs when an entry is validated alone.
+fn unnumbered(message: &str) -> &str {
+    message.strip_prefix("Entry ").map_or(message, |rest| {
+        rest.trim_start_matches(|c: char| c.is_ascii_digit())
+    })
+}
 
 impl ConfigLoader {
     /// Return the default config path: ~/.config/launchline/config.toml
@@ -195,13 +203,13 @@ impl ConfigLoader {
 
     /// Load and validate a TOML config file and the files it includes.
     pub fn load(config_path: &Path) -> Result<LaunchLineConfig, LaunchLineError> {
-        Self::validate(&Self::read(config_path)?)
+        Self::validate(&LayeredConfig::read(config_path)?)
     }
 
     /// Validate a config file and return the text printed by `--check-config`,
     /// including which file each value came from when files are included.
     pub fn check(config_path: &Path) -> Result<String, LaunchLineError> {
-        let layers = Self::read(config_path)?;
+        let layers = LayeredConfig::read(config_path)?;
         let config = Self::validate(&layers)?;
         let mut text = format!("Configuration valid: {} entries", config.entries.len());
         let report = layers.report();
@@ -212,33 +220,28 @@ impl ConfigLoader {
         Ok(text)
     }
 
-    fn read(config_path: &Path) -> Result<LayeredConfig, LaunchLineError> {
-        let layers = LayeredConfig::read(config_path)?;
-        // Types are checked after merging, since a file may correct a value it
-        // includes. A file on its own can report the offending line instead.
-        if layers.files.len() == 1 {
-            toml::from_str::<RawConfig>(&layers.text).map_err(|error| {
-                LaunchLineError::Configuration(format!(
-                    "Invalid TOML in {}: {error}",
-                    config_path.display()
-                ))
-            })?;
-        }
-        Ok(layers)
-    }
-
     /// Validate merged values, naming the responsible files on failure.
     fn validate(layers: &LayeredConfig) -> Result<LaunchLineConfig, LaunchLineError> {
         Self::build(layers.plain()).map_err(|error| {
-            if layers.files.len() == 1 {
-                return error;
-            }
             let message = error.to_string();
+            if layers.files.len() == 1 {
+                // A file on its own can report the line of a type error.
+                return match toml::from_str::<RawConfig>(&layers.text) {
+                    Err(located) if message.starts_with(INVALID_VALUE) => {
+                        LaunchLineError::Configuration(format!(
+                            "Invalid TOML in {}: {located}",
+                            layers.files[0].display()
+                        ))
+                    }
+                    _ => error,
+                };
+            }
             let origin = layers
                 .fragments()
                 .into_iter()
                 .find(|(fragment, _)| {
-                    Self::build(fragment.clone()).is_err_and(|error| error.to_string() == message)
+                    Self::build(fragment.clone())
+                        .is_err_and(|error| unnumbered(&error.to_string()) == unnumbered(&message))
                 })
                 .map(|(_, origin)| origin)
                 .unwrap_or_else(|| {
@@ -256,7 +259,7 @@ impl ConfigLoader {
     /// Convert merged TOML values into a validated configuration.
     fn build(value: toml::Value) -> Result<LaunchLineConfig, LaunchLineError> {
         let raw = RawConfig::deserialize(value)
-            .map_err(|error| LaunchLineError::Configuration(format!("Invalid value: {error}")))?;
+            .map_err(|error| LaunchLineError::Configuration(format!("{INVALID_VALUE}: {error}")))?;
 
         let settings = raw.settings.unwrap_or(RawSettings {
             title: None,

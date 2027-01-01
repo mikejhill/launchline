@@ -161,8 +161,8 @@ hidden = true
 Files are read at every start, and LaunchLine never writes to them.
 
 **Paths.** `~` is the home directory. Relative paths start from the file that
-contains them. An included file can include others. A missing file or a loop is
-an error.
+contains them. An included file can include others, up to 16 files deep. A missing
+file or a loop is an error.
 
 **Priority.** A file overrides everything it includes, and a later include
 overrides an earlier one. A file reached more than once is applied once, at its

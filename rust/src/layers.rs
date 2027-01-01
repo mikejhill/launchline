@@ -39,6 +39,9 @@ pub struct LayeredConfig {
     hidden: Vec<String>,
 }
 
+/// Longest allowed chain of files, counting the active one.
+const MAX_DEPTH: usize = 16;
+
 fn fail<T>(message: String) -> Result<T> {
     Err(LaunchLineError::Configuration(message))
 }
@@ -103,16 +106,14 @@ impl LayeredConfig {
     /// Split the configuration into parts that can be validated alone, each
     /// with a description of the files it came from.
     pub fn fragments(&self) -> Vec<(Value, String)> {
-        let filler = || {
-            Value::Table(toml::Table::from_iter([
-                ("name".to_string(), Value::from("x")),
-                ("command".to_string(), Value::from("x")),
-            ]))
-        };
         let single = |key: &str, value: Value| {
             let mut table = toml::Table::from_iter([(key.to_string(), value)]);
             if key == "settings" {
-                table.insert("entries".into(), Value::Array(vec![filler()]));
+                let entry = toml::Table::from_iter([
+                    ("name".to_string(), Value::from("x")),
+                    ("command".to_string(), Value::from("x")),
+                ]);
+                table.insert("entries".into(), Value::Array(vec![entry.into()]));
             }
             Value::Table(table)
         };
@@ -129,12 +130,9 @@ impl LayeredConfig {
                     }
                 }
                 ("entries", Node::Entries(entries)) => {
-                    for (index, entry) in entries.iter().enumerate() {
-                        // Padding keeps the entry's number in error messages.
-                        let mut padded = vec![filler(); index];
-                        padded.push(plain_table(entry));
+                    for entry in entries {
                         parts.push((
-                            single(key, Value::Array(padded)),
+                            single(key, Value::Array(vec![plain_table(entry)])),
                             format!(
                                 "entry '{}' in {}",
                                 label(entry),
@@ -183,6 +181,12 @@ impl LayeredConfig {
         }
         if done.contains(&identity) {
             return Ok(());
+        }
+        if active.len() >= MAX_DEPTH {
+            return fail(format!(
+                "Includes may be nested at most {MAX_DEPTH} files deep; {} is deeper.",
+                path.display()
+            ));
         }
         let text = fs::read_to_string(path).map_err(unreadable)?;
         let mut raw: toml::Table = toml::from_str(&text).map_err(|error| {

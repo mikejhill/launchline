@@ -49,6 +49,9 @@ type Node = Leaf | Table | EntryList
 class LayeredConfig:
     """One configuration file combined with everything it includes."""
 
+    MAX_DEPTH = 16
+    """Longest allowed chain of files, counting the active one."""
+
     def __init__(self, path: Path) -> None:
         """Read *path* and its includes, then merge them.
 
@@ -108,8 +111,7 @@ class LayeredConfig:
             Each part with a description of the files it came from, so that a
             validation failure can name them.
         """
-        filler = {"name": "x", "command": "x"}
-        valid = {"entries": [filler]}
+        valid = {"entries": [{"name": "x", "command": "x"}]}
         parts: list[tuple[dict[str, object], str]] = []
         for key, node in sorted(self.root.fields.items()):
             if key == "settings" and isinstance(node, Table):
@@ -123,11 +125,10 @@ class LayeredConfig:
             elif key == "settings":
                 parts.append(({key: self._plain(node), **valid}, self._paths(node)))
             elif key == "entries" and isinstance(node, EntryList):
-                for index, entry in enumerate(node.items):
-                    # Padding keeps the entry's number in error messages.
+                for entry in node.items:
                     parts.append(
                         (
-                            {key: [*[filler] * index, self._plain_table(entry)]},
+                            {key: [self._plain_table(entry)]},
                             f"entry '{self._label(entry)}' in {self._paths(entry)}",
                         )
                     )
@@ -152,6 +153,11 @@ class LayeredConfig:
                 )
             if identity in done:
                 return
+            if len(active) >= self.MAX_DEPTH:
+                raise ConfigurationError(
+                    f"Includes may be nested at most {self.MAX_DEPTH} files deep; "
+                    f"{path} is deeper."
+                )
             with path.open("rb") as stream:
                 raw: dict[str, object] = dict(tomllib.load(stream))
         except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
