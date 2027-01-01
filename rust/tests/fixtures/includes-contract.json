@@ -394,6 +394,57 @@
       ]
     },
     {
+      "name": "override-corrects-type",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[settings]\ntitle = \"T\"\n[[entries]]\nname = \"A\"\ncommand = \"a\"\n",
+        "shared.toml": "[settings]\ntitle = 12\n[[entries]]\nname = \"A\"\ncommand = 1\n"
+      },
+      "entries": [
+        "A: a"
+      ]
+    },
+    {
+      "name": "type-error-names-its-file",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[settings]\nbanner = \"x\"\n",
+        "shared.toml": "[settings]\ntitle = 12\n[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "('title' in {dir}/shared.toml)"
+      ]
+    },
+    {
+      "name": "error-and-file-belong-together",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[settings]\non_exit = \"retry\"\n",
+        "shared.toml": "[settings]\nbanner_color = \"orange\"\n[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "Invalid on_exit value: 'retry'",
+        "('on_exit' in {dir}/config.toml)"
+      ]
+    },
+    {
+      "name": "second-entry-error",
+      "files": {
+        "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"D\"\ncommand = \"d\"\nenv = { \"A=B\" = \"x\" }\n",
+        "shared.toml": "[[entries]]\nname = \"A\"\ncommand = \"a\"\n[[entries]]\nname = \"B\"\ncommand = \"b\"\nargs = [\"-x\"]\n[[entries]]\nname = \"C\"\ncommand = \"c\"\n"
+      },
+      "error": [
+        "Entry 4: ",
+        "(entry 'D' in {dir}/config.toml)"
+      ]
+    },
+    {
+      "name": "named-home-is-literal",
+      "files": {
+        "config.toml": "includes = [\"~nobody/x.toml\"]\n"
+      },
+      "error": [
+        "Included file not found: {dir}/~nobody/x.toml"
+      ]
+    },
+    {
       "name": "incomplete-entry-names-its-file",
       "files": {
         "config.toml": "includes = [\"shared.toml\"]\n[[entries]]\nname = \"Gone\"\nargs = [\"-x\"]\n",

@@ -101,15 +101,14 @@ fn shared_includes_contract_matches_python() {
 }
 
 #[test]
-fn type_errors_report_the_line_in_the_included_file() {
+fn single_file_type_errors_report_the_line() {
     let root = std::env::temp_dir().join(format!("launchline-lines-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
-    fs::write(root.join("config.toml"), "includes = ['shared.toml']\n").unwrap();
-    fs::write(root.join("shared.toml"), "[settings]\ntitle = 12\n").unwrap();
+    fs::write(root.join("config.toml"), "[settings]\ntitle = 12\n").unwrap();
     let error = ConfigLoader::load(&root.join("config.toml"))
         .unwrap_err()
         .to_string();
     fs::remove_dir_all(&root).unwrap();
-    assert!(error.contains("shared.toml"), "{error}");
+    assert!(error.contains("config.toml"), "{error}");
     assert!(error.contains("line 2"), "{error}");
 }

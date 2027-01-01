@@ -33,6 +33,8 @@ enum Node {
 pub struct LayeredConfig {
     /// Files in the order they were applied, lowest priority first.
     pub files: Vec<PathBuf>,
+    /// Source text of the active file, the last one applied.
+    pub text: String,
     root: Fields,
     hidden: Vec<String>,
 }
@@ -42,11 +44,10 @@ fn fail<T>(message: String) -> Result<T> {
 }
 
 impl LayeredConfig {
-    /// Read `path` and its includes, then merge them. `check` sees each file's
-    /// own text first, so type errors can report a line in that file.
-    pub fn read(path: &Path, check: fn(&str) -> std::result::Result<(), String>) -> Result<Self> {
+    /// Read `path` and its includes, then merge them.
+    pub fn read(path: &Path) -> Result<Self> {
         let mut layers = Self::default();
-        layers.read_file(path, None, &mut Vec::new(), &mut HashSet::new(), check)?;
+        layers.read_file(path, None, &mut Vec::new(), &mut HashSet::new())?;
         let mut root = std::mem::take(&mut layers.root);
         layers.drop_hidden(&mut root, true)?;
         layers.root = root;
@@ -102,14 +103,16 @@ impl LayeredConfig {
     /// Split the configuration into parts that can be validated alone, each
     /// with a description of the files it came from.
     pub fn fragments(&self) -> Vec<(Value, String)> {
+        let filler = || {
+            Value::Table(toml::Table::from_iter([
+                ("name".to_string(), Value::from("x")),
+                ("command".to_string(), Value::from("x")),
+            ]))
+        };
         let single = |key: &str, value: Value| {
             let mut table = toml::Table::from_iter([(key.to_string(), value)]);
             if key == "settings" {
-                let entry = toml::Table::from_iter([
-                    ("name".to_string(), Value::from("x")),
-                    ("command".to_string(), Value::from("x")),
-                ]);
-                table.insert("entries".into(), Value::Array(vec![entry.into()]));
+                table.insert("entries".into(), Value::Array(vec![filler()]));
             }
             Value::Table(table)
         };
@@ -126,9 +129,12 @@ impl LayeredConfig {
                     }
                 }
                 ("entries", Node::Entries(entries)) => {
-                    for entry in entries {
+                    for (index, entry) in entries.iter().enumerate() {
+                        // Padding keeps the entry's number in error messages.
+                        let mut padded = vec![filler(); index];
+                        padded.push(plain_table(entry));
                         parts.push((
-                            single(key, Value::Array(vec![plain_table(entry)])),
+                            single(key, Value::Array(padded)),
                             format!(
                                 "entry '{}' in {}",
                                 label(entry),
@@ -155,7 +161,6 @@ impl LayeredConfig {
         parent: Option<&Path>,
         active: &mut Vec<PathBuf>,
         done: &mut HashSet<PathBuf>,
-        check: fn(&str) -> std::result::Result<(), String>,
     ) -> Result<()> {
         let unreadable = |error: std::io::Error| {
             LaunchLineError::Configuration(match parent {
@@ -180,11 +185,9 @@ impl LayeredConfig {
             return Ok(());
         }
         let text = fs::read_to_string(path).map_err(unreadable)?;
-        let invalid = |error: String| {
+        let mut raw: toml::Table = toml::from_str(&text).map_err(|error| {
             LaunchLineError::Configuration(format!("Invalid TOML in {}: {error}", path.display()))
-        };
-        check(&text).map_err(invalid)?;
-        let mut raw: toml::Table = toml::from_str(&text).map_err(|e| invalid(e.to_string()))?;
+        })?;
 
         let includes = raw.remove("includes");
         reject_misplaced(&raw, path)?;
@@ -196,11 +199,12 @@ impl LayeredConfig {
                 .join(expand_tilde(Path::new(&item)));
             // Rebuilding from components gives one separator style on Windows.
             let target: PathBuf = target.components().collect();
-            self.read_file(&target, Some(path), active, done, check)?;
+            self.read_file(&target, Some(path), active, done)?;
         }
         active.pop();
         done.insert(identity);
         self.files.push(path.to_path_buf());
+        self.text = text;
         merge_table(&mut self.root, parse_table(raw, self.files.len()), path)
     }
 

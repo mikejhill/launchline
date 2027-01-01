@@ -108,7 +108,8 @@ class LayeredConfig:
             Each part with a description of the files it came from, so that a
             validation failure can name them.
         """
-        valid = {"entries": [{"name": "x", "command": "x"}]}
+        filler = {"name": "x", "command": "x"}
+        valid = {"entries": [filler]}
         parts: list[tuple[dict[str, object], str]] = []
         for key, node in sorted(self.root.fields.items()):
             if key == "settings" and isinstance(node, Table):
@@ -122,10 +123,11 @@ class LayeredConfig:
             elif key == "settings":
                 parts.append(({key: self._plain(node), **valid}, self._paths(node)))
             elif key == "entries" and isinstance(node, EntryList):
-                for entry in node.items:
+                for index, entry in enumerate(node.items):
+                    # Padding keeps the entry's number in error messages.
                     parts.append(
                         (
-                            {key: [self._plain_table(entry)]},
+                            {key: [*[filler] * index, self._plain_table(entry)]},
                             f"entry '{self._label(entry)}' in {self._paths(entry)}",
                         )
                     )
@@ -170,15 +172,23 @@ class LayeredConfig:
         ):
             raise ConfigurationError(f"'includes' must be a list of paths in {path}.")
         for item in includes:
-            self._read(
-                path.parent / Path(str(item)).expanduser(),
-                path,
-                [*active, identity],
-                done,
-            )
+            target = path.parent / self._expand_home(str(item), path)
+            self._read(target, path, [*active, identity], done)
         done.add(identity)
         self.files.append(path)
         self._merge_table(self.root, self._parse_table(raw, len(self.files)), path)
+
+    @staticmethod
+    def _expand_home(text: str, path: Path) -> Path:
+        """Expand ``~`` alone; ``~name`` stays literal, as in Rust."""
+        if text != "~" and not text.startswith(("~/", "~\\")):
+            return Path(text)
+        try:
+            return Path.home() / text[2:]
+        except RuntimeError as exc:
+            raise ConfigurationError(
+                f"Cannot find the home directory for '{text}' in {path}."
+            ) from exc
 
     @classmethod
     def _reject_misplaced(cls, table: dict[str, object], path: Path) -> None:

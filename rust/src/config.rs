@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use crate::error::LaunchLineError;
 use crate::layers::LayeredConfig;
-use crate::util::expand_tilde;
+use crate::util::{expand_tilde, home_dir};
 
 // -- Public config types ---------------------------------------------------
 
@@ -154,7 +154,7 @@ impl ConfigLoader {
     /// Uses `~/.config` on all platforms to match the Python version's behavior
     /// and ensure config file compatibility across the transition.
     pub fn default_path() -> Option<PathBuf> {
-        dirs::home_dir().map(|h| h.join(".config").join("launchline").join("config.toml"))
+        home_dir().map(|h| h.join(".config").join("launchline").join("config.toml"))
     }
 
     /// Resolve the config file path using priority:
@@ -213,11 +213,18 @@ impl ConfigLoader {
     }
 
     fn read(config_path: &Path) -> Result<LayeredConfig, LaunchLineError> {
-        LayeredConfig::read(config_path, |text| {
-            toml::from_str::<RawConfig>(text)
-                .map(drop)
-                .map_err(|error| error.to_string())
-        })
+        let layers = LayeredConfig::read(config_path)?;
+        // Types are checked after merging, since a file may correct a value it
+        // includes. A file on its own can report the offending line instead.
+        if layers.files.len() == 1 {
+            toml::from_str::<RawConfig>(&layers.text).map_err(|error| {
+                LaunchLineError::Configuration(format!(
+                    "Invalid TOML in {}: {error}",
+                    config_path.display()
+                ))
+            })?;
+        }
+        Ok(layers)
     }
 
     /// Validate merged values, naming the responsible files on failure.
@@ -226,10 +233,13 @@ impl ConfigLoader {
             if layers.files.len() == 1 {
                 return error;
             }
+            let message = error.to_string();
             let origin = layers
                 .fragments()
                 .into_iter()
-                .find(|(fragment, _)| Self::build(fragment.clone()).is_err())
+                .find(|(fragment, _)| {
+                    Self::build(fragment.clone()).is_err_and(|error| error.to_string() == message)
+                })
                 .map(|(_, origin)| origin)
                 .unwrap_or_else(|| {
                     let files: Vec<_> = layers
@@ -239,14 +249,14 @@ impl ConfigLoader {
                         .collect();
                     format!("merged from {}", files.join(", "))
                 });
-            LaunchLineError::Configuration(format!("{error} ({origin})"))
+            LaunchLineError::Configuration(format!("{} ({origin})", message.trim_end()))
         })
     }
 
     /// Convert merged TOML values into a validated configuration.
     fn build(value: toml::Value) -> Result<LaunchLineConfig, LaunchLineError> {
         let raw = RawConfig::deserialize(value)
-            .map_err(|error| LaunchLineError::Configuration(format!("Invalid TOML: {error}")))?;
+            .map_err(|error| LaunchLineError::Configuration(format!("Invalid value: {error}")))?;
 
         let settings = raw.settings.unwrap_or(RawSettings {
             title: None,

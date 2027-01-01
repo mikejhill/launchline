@@ -232,8 +232,9 @@ description = "PowerShell 7"
             for fragment, origin in layers.fragments():
                 try:
                     ConfigLoader._build(fragment)
-                except ConfigurationError:
-                    raise ConfigurationError(f"{exc} ({origin})") from exc
+                except ConfigurationError as found:
+                    if str(found) == str(exc):
+                        raise ConfigurationError(f"{exc} ({origin})") from exc
             files = ", ".join(str(path) for path in layers.files)
             raise ConfigurationError(f"{exc} (merged from {files})") from exc
 
