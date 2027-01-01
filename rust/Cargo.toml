@@ -15,7 +15,7 @@ categories = ["command-line-utilities"]
 
 [dependencies]
 crossterm = "0.28"
-toml = "0.8"
+toml = "1.2"
 serde = { version = "1", features = ["derive"] }
 dirs = "6"
 clap = { version = "4", features = ["derive"] }
