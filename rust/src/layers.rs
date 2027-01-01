@@ -35,6 +35,8 @@ pub struct LayeredConfig {
     pub files: Vec<PathBuf>,
     /// Source text of the active file, the last one applied.
     pub text: String,
+    /// Whether hidden entries were removed, so `text` holds unused values.
+    pub trimmed: bool,
     root: Fields,
     hidden: Vec<String>,
 }
@@ -77,7 +79,7 @@ impl LayeredConfig {
         {
             lines.push("Settings:".into());
             for (key, node) in settings {
-                lines.push(format!("  {key} {}", marks(node)));
+                lines.push(format!("  {key} {}", marks(&sources(node))));
             }
         }
         if let Some(Node::Table(provider)) = self.root.get("provider") {
@@ -247,9 +249,10 @@ impl LayeredConfig {
                     self.paths(&sources(&node))
                 ));
             }
+            self.trimmed = true;
             if top {
                 self.hidden
-                    .push(format!("{} {}", label(&entry), marks(&node)));
+                    .push(format!("{} {}", label(&entry), marks(&sources(&node))));
             }
         }
         *entries = visible;
@@ -447,21 +450,21 @@ fn take_anchor(entry: &mut Fields, path: &Path) -> Result<Option<(&'static str, 
 /// Find the included entry that `entry` overrides, by id then name.
 fn match_entry(known: &[(String, String)], entry: &Fields, path: &Path) -> Result<Option<usize>> {
     let (id, name) = (text(entry, "id"), text(entry, "name"));
-    if !id.is_empty()
-        && let Some(index) = known.iter().position(|(known_id, _)| known_id == id)
-    {
-        return Ok(Some(index));
-    }
+    let same_id = !id.is_empty() && known.iter().any(|(known_id, _)| known_id == id);
     let mut matches = known
         .iter()
         .enumerate()
         .filter(|(_, (known_id, known_name))| {
-            !name.is_empty() && known_name == name && (id.is_empty() || known_id.is_empty())
+            if same_id {
+                known_id == id
+            } else {
+                !name.is_empty() && known_name == name && (id.is_empty() || known_id.is_empty())
+            }
         });
     let first = matches.next().map(|(index, _)| index);
     if matches.next().is_some() {
         return fail(format!(
-            "Entry '{}' in {} matches more than one included entry; give them ids.",
+            "Entry '{}' in {} matches more than one included entry; give them unique ids.",
             label(entry),
             path.display()
         ));
@@ -531,7 +534,12 @@ fn label(entry: &Fields) -> String {
         .into_iter()
         .find(|value| !value.is_empty())
         .unwrap_or_default();
-    value.replace(char::is_control, "?")
+    printable(value)
+}
+
+/// Replace control characters for terminal output.
+fn printable(text: &str) -> String {
+    text.replace(char::is_control, "?")
 }
 
 fn table_sources(table: &Fields) -> BTreeSet<usize> {
@@ -547,20 +555,53 @@ fn sources(node: &Node) -> BTreeSet<usize> {
     }
 }
 
-/// Format a node's files as report references.
-fn marks(node: &Node) -> String {
-    let indexes: Vec<_> = sources(node).iter().map(usize::to_string).collect();
+/// Format a set of files as report references.
+fn marks(sources: &BTreeSet<usize>) -> String {
+    let indexes: Vec<_> = sources.iter().map(usize::to_string).collect();
     format!("[{}]", indexes.join(", "))
 }
 
 /// Show a table's first file, then the fields set by later ones.
 fn describe(table: &Fields) -> String {
     let first = table_sources(table).first().copied().unwrap_or(1);
-    let mut text = format!("[{first}]");
+    let mut parts = vec![format!("[{first}]")];
+    add_changes(table, "", first, &mut parts);
+    parts.join("; ")
+}
+
+/// List the dotted paths inside a table that later files set.
+fn add_changes(table: &Fields, prefix: &str, first: usize, parts: &mut Vec<String>) {
     for (key, node) in table {
-        if sources(node).iter().any(|source| *source != first) {
-            text.push_str(&format!("; {key} {}", marks(node)));
+        match node {
+            Node::Entries(entries) => {
+                for entry in entries {
+                    add_change(&label(entry), Some(entry), node, prefix, first, parts);
+                }
+            }
+            Node::Table(fields) => {
+                add_change(&printable(key), Some(fields), node, prefix, first, parts);
+            }
+            Node::Leaf(..) => add_change(&printable(key), None, node, prefix, first, parts),
         }
     }
-    text
+}
+
+fn add_change(
+    name: &str,
+    fields: Option<&Fields>,
+    node: &Node,
+    prefix: &str,
+    first: usize,
+    parts: &mut Vec<String>,
+) {
+    let sources = fields.map_or_else(|| sources(node), table_sources);
+    match fields {
+        Some(fields) if sources.len() > 1 => {
+            add_changes(fields, &format!("{prefix}{name}."), first, parts);
+        }
+        _ if sources.iter().any(|source| *source != first) => {
+            parts.push(format!("{prefix}{name} {}", marks(&sources)));
+        }
+        _ => {}
+    }
 }

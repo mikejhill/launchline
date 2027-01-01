@@ -227,7 +227,7 @@ impl ConfigLoader {
             if layers.files.len() == 1 {
                 // A file on its own can report the line of a type error.
                 return match toml::from_str::<RawConfig>(&layers.text) {
-                    Err(located) if message.starts_with(INVALID_VALUE) => {
+                    Err(located) if message.starts_with(INVALID_VALUE) && !layers.trimmed => {
                         LaunchLineError::Configuration(format!(
                             "Invalid TOML in {}: {located}",
                             layers.files[0].display()

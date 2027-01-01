@@ -312,10 +312,11 @@ class LayeredConfig:
     ) -> int | None:
         """Find the included entry that *entry* overrides, by id then name."""
         identity, name = entry.text("id"), entry.text("name")
-        for index, (known_id, _) in enumerate(known):
-            if identity and known_id == identity:
-                return index
         matches = [
+            index
+            for index, (known_id, _) in enumerate(known)
+            if identity and known_id == identity
+        ] or [
             index
             for index, (known_id, known_name) in enumerate(known)
             if name and known_name == name and not (identity and known_id)
@@ -323,7 +324,7 @@ class LayeredConfig:
         if len(matches) > 1:
             raise ConfigurationError(
                 f"Entry '{cls._label(entry)}' in {path} matches more than one "
-                "included entry; give them ids."
+                "included entry; give them unique ids."
             )
         return matches[0] if matches else None
 
@@ -398,10 +399,14 @@ class LayeredConfig:
             return cls._plain_table(node)
         return [cls._plain_table(entry) for entry in node.items]
 
-    @staticmethod
-    def _label(entry: Table) -> str:
+    @classmethod
+    def _label(cls, entry: Table) -> str:
         """Return an entry's name or id without control characters."""
-        text = entry.text("name") or entry.text("id") or "unnamed"
+        return cls._printable(entry.text("name") or entry.text("id") or "unnamed")
+
+    @staticmethod
+    def _printable(text: str) -> str:
+        """Replace control characters for terminal output."""
         return "".join(
             "?" if ord(char) < 32 or 127 <= ord(char) <= 159 else char for char in text
         )
@@ -425,11 +430,25 @@ class LayeredConfig:
     def _describe(cls, table: Table) -> str:
         """Show a table's first file, then the fields set by later ones."""
         first = min(cls._sources(table), default=1)
-        text = f"[{first}]"
+        changes = cls._changes(table, "", first)
+        return "; ".join([f"[{first}]", *changes])
+
+    @classmethod
+    def _changes(cls, table: Table, prefix: str, first: int) -> list[str]:
+        """List the dotted paths inside a table that later files set."""
+        lines: list[str] = []
         for key, node in sorted(table.fields.items()):
-            if cls._sources(node) - {first}:
-                text += f"; {key} {cls._marks(node)}"
-        return text
+            if isinstance(node, EntryList):
+                children = [(cls._label(entry), entry) for entry in node.items]
+            else:
+                children = [(cls._printable(key), node)]
+            for name, child in children:
+                sources = cls._sources(child)
+                if isinstance(child, Table) and len(sources) > 1:
+                    lines += cls._changes(child, f"{prefix}{name}.", first)
+                elif sources - {first}:
+                    lines.append(f"{prefix}{name} {cls._marks(child)}")
+        return lines
 
     def _paths(self, node: Node) -> str:
         """Name every file that contributed to a node."""

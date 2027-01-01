@@ -191,7 +191,7 @@ higher up in the same file. These three keys work in any configuration file, but
 not in provider output.
 
 `launchline --check-config` lists the files and shows which one each setting,
-entry and overridden field came from.
+entry and overridden field came from, for example `env.TERM [2]`.
 
 Versions before includes existed ignore the `includes` key, so upgrade every
 machine before you split its configuration.
